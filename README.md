@@ -4,6 +4,7 @@ Mission 1 "Wake Up" (Godot 4.7). Each version has its own folder.
 
 | Version | Windows (unzip, run the .exe) | Browser build |
 |---|---|---|
+| V5d — soldier kit: gloved arms, sleeve patch, knee pads, boots (Blender) | [v5d/of-m1-v5d-windows.zip](v5d/of-m1-v5d-windows.zip) | [v5d/of-m1-v5d-web.zip](v5d/of-m1-v5d-web.zip) |
 | V5c — pipe room in Blender models, painted from the cutscene, nine vents | [v5c/of-m1-v5c-windows.zip](v5c/of-m1-v5c-windows.zip) | [v5c/of-m1-v5c-web.zip](v5c/of-m1-v5c-web.zip) |
 | V4 — intro cutscene + art style | [v4/of-m1-v4-windows-full.zip](v4/of-m1-v4-windows-full.zip) | [v4/of-m1-v4-web.zip](v4/of-m1-v4-web.zip) |
 
