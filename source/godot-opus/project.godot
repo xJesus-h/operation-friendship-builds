@@ -1,0 +1,20 @@
+; Operation Friendship — Mission 1 foundation ("Wake Up"). Godot 4.3, gl_compatibility.
+config_version=5
+
+[application]
+
+config/name="Operation Friendship — Mission 1 Foundation"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.02, 0.02, 0.04, 1)

@@ -1,0 +1,235 @@
+extends Node
+## Boot: owns the Game node so "R" can throw the whole mission away and rebuild it.
+## Headless auto-test: godot --headless --path . -- --poc-test   (alias: --fable-test)
+
+const Game := preload("res://scripts/game.gd")
+const AutoTest := preload("res://scripts/autotest.gd")
+const World := preload("res://scripts/world.gd")
+
+var game: Node3D
+var testing := false
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	testing = "--poc-test" in args or "--fable-test" in args
+	_spawn()
+	if "--handshots" in args:
+		_handshots.call_deferred()
+	if "--routeshots" in args:
+		_routeshots.call_deferred()
+	if "--corridorshots" in args:
+		_corridorshots.call_deferred()
+	if "--cutshots" in args:
+		_cutshots.call_deferred()
+	if "--v5shots" in args:
+		_v5shots.call_deferred()
+	if "--artshots" in args:
+		_artshots.call_deferred()
+	if "--shots" in args:
+		_shots.call_deferred()
+	if testing:
+		var t := AutoTest.new()
+		add_child(t)
+		t.run.call_deferred(self)
+
+func _spawn() -> void:
+	game = Game.new()
+	game.test_mode = testing
+	add_child(game)
+	# Mission 1 opens on the intro video (skippable). Tests and dev shot tools start without it.
+	var args := OS.get_cmdline_user_args()
+	if not testing and not ("--shots" in args or "--handshots" in args or "--routeshots" in args or "--artshots" in args or "--v5shots" in args or "--cutshots" in args or "--corridorshots" in args):
+		game.start_cutscene()
+
+func restart() -> void:
+	if game:
+		remove_child(game)
+		game.queue_free()
+	_spawn()
+
+## Dev tool: `-- --shots` (needs a display / xvfb) saves build/shot_*.png of a few moments.
+func _shots() -> void:
+	game.test_mode = true
+	game.skip_intro()
+	game.tick(0.1)
+	await _snap("1_pipe")
+	game.in_e = true
+	for i in 30:
+		game.tick(0.05)
+	game.in_e = false
+	for i in 300:
+		game.tick(0.05)
+	game.hold_t = 0.0
+	await _snap("1b_water_rising")
+	game._do("pipe")
+	game.press_vent(game.vent_correct)
+	game.side_open = true
+	game.has_crowbar = true
+	game.hands.crowbar.visible = true
+	game.player.position = Vector3(15, 0, 0)
+	for i in 60:
+		game.tick(0.05)
+	await _snap("2_corridor")
+	game._do("jam")
+	game.player.position = Vector3(22, 0, 0)
+	game._do("touch")
+	game.tick(0.1)
+	game.press_plate(game.door.agent_view["plates"].find(game.door.partner_view["sequence"][0]))
+	game.tick(0.1)
+	await _snap("3_door")
+	for id in game.door.partner_view["sequence"].slice(1):
+		game.press_plate(game.door.agent_view["plates"].find(id))
+	for i in 40:
+		game.tick(0.05)
+	var key: Dictionary = game.door.partner_view["piece_key"]
+	var tray: Array = game.door.agent_view["tray"]
+	for p in 2:
+		game.place_mosaic(p, key[tray[p]])
+	game.hud.door_panel.piece_btns[2].pressed.emit()
+	game.tick(0.1)
+	await _snap("4_mosaic")
+	get_tree().quit()
+
+## Dev tool: `-- --handshots` saves build/hands_<pose>.png for every hand pose.
+func _handshots() -> void:
+	game.test_mode = true
+	game.skip_intro()
+	game._do("pipe")
+	game.press_vent(game.vent_correct)
+	for i in 40:
+		game.tick(0.05)
+	game.set_process(false)
+	for p in ["idle", "push", "lift", "heave", "crowbar", "point", "pinch"]:
+		game.hands.crowbar.visible = p == "crowbar" or p == "heave"
+		game.hands.set_pose(p)
+		game.hands.effort = 0.8 if p == "lift" or p == "heave" else 0.0
+		await _snap("hands_" + p)
+	get_tree().quit()
+
+## Dev tool: `-- --routeshots` saves build/shot_route_*.png (duct, jump, shimmy, alcove).
+func _routeshots() -> void:
+	game.test_mode = true
+	game.skip_intro()
+	game._do("pipe")
+	game.press_vent(game.vent_correct)
+	game.side_open = true
+	for i in 20:
+		game.tick(0.05)
+	game.player.position = Vector3(15.0, 0, -3.5)
+	game.player.rotation.y = -PI / 2
+	game.tick(0.1)
+	await _snap("route_1_duct_standing")
+	game.player.position = Vector3(16.4, 0, -3.5)
+	game.in_crouch = true
+	for i in 20:
+		game.tick(0.05)
+	await _snap("route_2_duct_crouched")
+	game.in_crouch = false
+	game.player.position = Vector3(18.9, 0, -3.5)
+	for i in 10:
+		game.tick(0.05)
+	await _snap("route_3_pipe")
+	game.jump()
+	for i in 4:
+		game.tick(0.05)
+	await _snap("route_4_jumping")
+	game.player.position = Vector3(20.6, 0, -4.45)
+	game.route_crawled = true
+	game.route_jumped = true
+	game.tick(0.05)
+	game._do("shimmy")
+	game.in_move = Vector2(1, 0)
+	for i in 15:
+		game.tick(0.05)
+	game.in_move = Vector2.ZERO
+	await _snap("route_5_shimmy")
+	get_tree().quit()
+
+## Dev tool: `-- --artshots` saves the three V4 art-acceptance shots (compare to frames h_01/h_03/h_04).
+func _artshots() -> void:
+	game.test_mode = true
+	game.skip_intro()
+	for i in 60:
+		game.tick(0.05)
+	# 1. doorway walk-in: just outside the doorway, looking into the room
+	game.player.position = Vector3(-0.55, 0, 0.2)
+	game.player.rotation.y = -PI / 2 + 0.12
+	game.cam.position.y = 1.55
+	game.cam.rotation.x = -0.05
+	game.hands.visible = false
+	game.hud.visible = false
+	game.set_process(false)
+	await _snap("art_1_doorway")
+	# 2. pinned under the pipe (what the video ends on, wider)
+	game.hands.visible = true
+	game.hud.visible = true
+	game.player.position = World.POS_START
+	game.player.rotation.y = -PI / 2 + 0.35
+	game.cam.position.y = 0.8
+	game.cam.rotation.x = -0.12
+	await _snap("art_2_pinned")
+	# 3. hands on the pipe = the handover frame
+	game.player.rotation.y = -PI / 2
+	game.cam.rotation.x = game.CUT_PITCH
+	game.hands.set_pose("push")
+	await _snap("art_3_hands_on_pipe")
+	get_tree().quit()
+
+## Dev tool: `-- --v5shots` — V5 acceptance shots from POS_START, pinned (compare with the cutscene's last frame).
+func _v5shots() -> void:
+	game.test_mode = true
+	game.skip_intro()
+	for i in 80:
+		game.tick(0.05)
+	game.set_process(false)
+	game.player.rotation.y = -PI / 2 + 0.12
+	game.cam.rotation.x = 0.42           # looking up at the ducts, like the video's last frame
+	game.hands.set_pose("lift")
+	game.hands.effort = 0.6
+	await _snap("v5_1_match_angle")
+	game.player.rotation.y = -PI / 2
+	game.cam.rotation.x = game.CUT_PITCH  # the gameplay handover view (looking down at pipe, legs, hands)
+	game.hands.set_pose("push")
+	game.hands.effort = 0.0
+	await _snap("v5_2_handover")
+	game.player.rotation.y = -PI / 2 + 0.55
+	game.cam.rotation.x = 0.1             # looking left: fire, lockers, alarm lamp
+	await _snap("v5_3_left")
+	get_tree().quit()
+
+## Dev tool: `-- --cutshots` — frames of the real-time intro + the first gameplay frame.
+func _cutshots() -> void:
+	game.test_mode = true
+	game.start_cutscene()
+	var t := 0.0
+	for stop in [1.2, 3.3, 4.75, 7.2, 9.3, 10.1]:
+		while t < stop:
+			game.tick(0.05)
+			t += 0.05
+		await _snap("cut_%04.1f" % stop)
+	get_tree().quit()
+
+## Dev tool: `-- --corridorshots` — the corridor after the corridor pass.
+func _corridorshots() -> void:
+	game.test_mode = true
+	game.skip_intro()
+	game._do("pipe")
+	game.press_vent(game.vent_correct)
+	for i in 30:
+		game.tick(0.05)
+	game.set_process(false)
+	game.hands.visible = false
+	game.player.position = Vector3(11.0, 0, 0.0)
+	game.player.rotation.y = -PI / 2
+	game.cam.rotation.x = 0.0
+	await _snap("corridor_1_down")
+	game.player.position = Vector3(16.2, 0, -0.8)
+	game.player.rotation.y = PI + 0.25
+	await _snap("corridor_2_elevator")
+	get_tree().quit()
+
+func _snap(shot_name: String) -> void:
+	for i in 12:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("build/shot_%s.png" % shot_name)

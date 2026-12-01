@@ -489,5 +489,36 @@ def soldier_body():
             box(f"lace_{side}{k}", (0.08, 0.012, 0.008), (0, -0.12 + k * 0.035, 0.0 - k * 0.02), lace, parent=an)
     save("soldier_body")
 
-for f in (soldier_body, fp_arm, duct_run, vent_round, vent_square, vent_octagon, burst_pipe, lockers, debris_crate, fuse_alarm, danger_sign, legs_kit):
+# ---------------------------------------------------------------- elevator_door (corridor)
+# Origin at floor centre, faces Blender -Y. Door panels are separate nodes (door_L / door_R) for the game.
+def elevator_door():
+    reset(); r = root("elevator_door")
+    frame, steel, steelD = mat("frame_steel", (0.28, 0.3, 0.33)), mat("door_steel", (0.6, 0.63, 0.68)), mat("door_line", (0.38, 0.4, 0.44))
+    rd, rl, yel, blk = mat("rust_dark", RUST_D), mat("rust_light", RUST_L), mat("hazard_yellow", (0.95, 0.78, 0.1)), mat("hazard_black", DARK)
+    glow, red = mat("button_glow", (1.0, 0.75, 0.2)), mat("button_red_glow", (1.0, 0.15, 0.1))
+    for sx in (-1, 1):   # posts
+        bevel_box(f"post{sx}", (0.14, 0.16, 2.45), (sx * 0.62, 0, 1.225), frame, off=0.01, parent=r)
+    bevel_box("header", (1.38, 0.16, 0.22), (0, 0, 2.34), frame, off=0.01, parent=r)
+    for side, sx in (("L", -1), ("R", 1)):
+        d = root(f"door_{side}"); d.parent = r; d.location = (sx * 0.27, -0.02, 0)
+        box(f"panel_{side}", (0.54, 0.05, 2.2), (0, 0, 1.1), steel, parent=d)
+        for k in range(3):
+            box(f"rib_{side}{k}", (0.02, 0.055, 2.0), (-0.15 + k * 0.15, 0, 1.1), steelD, parent=d)
+        box(f"scuff_{side}", (0.3, 0.056, 0.5), (sx * -0.05, 0, 0.35), rd, parent=d)
+        box(f"dent_{side}", (0.18, 0.057, 0.22), (0.05, 0, 1.3 + sx * 0.3), steelD, parent=d)
+    box("seam", (0.01, 0.06, 2.2), (0, -0.02, 1.1), blk, parent=r)
+    # floor indicator housing above, call panel on the right
+    bevel_box("indicator_box", (0.5, 0.1, 0.2), (0, -0.06, 2.62), frame, off=0.01, parent=r)
+    box("indicator_face", (0.42, 0.01, 0.12), (0, -0.115, 2.62), blk, parent=r)
+    bevel_box("call_panel", (0.14, 0.05, 0.3), (0.82, -0.06, 1.25), frame, off=0.008, parent=r)
+    cyl("call_up", 0.025, 0.02, (0.82, -0.09, 1.31), glow, rot=(math.pi / 2, 0, 0), verts=10, parent=r)
+    cyl("call_down", 0.025, 0.02, (0.82, -0.09, 1.19), red, rot=(math.pi / 2, 0, 0), verts=10, parent=r)
+    # hazard threshold stripes + rust streaks on the frame
+    for k in range(7):
+        box(f"haz{k}", (0.16, 0.2, 0.012), (-0.6 + k * 0.2, -0.1, 0.006), yel if k % 2 == 0 else blk, rot=(0, 0, 0.5), parent=r)
+    for k, x in enumerate((-0.62, 0.62, 0.2)):
+        box(f"streak{k}", (0.06, 0.165, 0.4 + k * 0.1), (x, -0.001, 1.9 - k * 0.1), rd, parent=r)
+    save("elevator_door")
+
+for f in (elevator_door, soldier_body, fp_arm, duct_run, vent_round, vent_square, vent_octagon, burst_pipe, lockers, debris_crate, fuse_alarm, danger_sign, legs_kit):
     f()
