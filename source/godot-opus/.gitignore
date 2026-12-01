@@ -1,0 +1,4 @@
+.godot/
+build/*.x86_64
+build/*.pck
+build/*.exe
