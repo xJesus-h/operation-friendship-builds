@@ -1,0 +1,729 @@
+extends Node3D
+## Operation Friendship — Mission 1 "Wake Up": state machine + rules.
+## INTRO -> PIPE -> VENTS -> ELEVATOR -> DOOR_WALK -> DOOR (Simon Says) -> MOSAIC
+##       -> WHITEOUT ("LAST WEEK") -> COMPLETE.   Timer 0:00 anywhere in play -> FAILED.
+## All game time goes through tick(delta) so the headless auto-test can drive it.
+## Controls: WASD, mouse look, E / hold E, C or Ctrl (hold) crouch, Space jump
+## (Space skips the cold open in INTRO only), 1-9 vents, R restart.
+
+const World := preload("res://scripts/world.gd")
+const Hud := preload("res://scripts/hud.gd")
+const Hands := preload("res://scripts/hands.gd")
+const DoorData := preload("res://scripts/door_data.gd")
+const Bot := preload("res://scripts/partner_bot.gd")
+
+enum S { INTRO, PIPE, VENTS, ELEVATOR, DOOR_WALK, DOOR, MOSAIC, WHITEOUT, COMPLETE, FAILED, CUTSCENE }
+
+const TIME_START := 300.0
+const Cutscene := preload("res://scripts/cutscene.gd")
+const CUT_LEN := 10.0       # real-time intro length (cutscene.gd); handover at the end or on skip
+const CUT_PITCH := -0.32    # camera looks down at the pipe and hands, like the video's last frame
+const STAGE_BONUS := 30.0
+const VENT_PENALTY := 5.0
+const DOOR_PENALTY := 10.0
+const MOSAIC_PENALTY := 5.0
+const VENT_COUNT := 9
+const PIPE_HOLD := 3.0
+const JAM_HOLD := 2.0
+const INTRO_T := 5.0
+const SPEED := 3.5
+const EYE := 1.6
+const EYE_PINNED := 0.8
+# V3 crowbar route
+const EYE_CROUCH := 0.85
+const CROUCH_SPEED := 1.6
+const SHIMMY_SPEED := 0.9
+const JUMP_V := 4.2
+const GRAVITY := 12.0
+const JUMP_CLEAR := 0.35     # feet must be this high over the fallen pipe
+const STUMBLE_PENALTY := 3.0
+const LOOP_PERIOD := 16.0   # seconds for the partner's Simon Says call-out to loop
+const STALL_T := 8.0        # dawdling this long in the elevator beat = one groan lower
+# Beat 1 water: rises from the burst main until the right vent is shut.
+const WATER_START := 0.3
+const WATER_RISE := 0.015      # m/s while the main is open
+const WATER_SURGE := 0.12      # a wrong vent dumps this much more water
+const WATER_SAFE := 0.08       # level once the vent is shut
+const MOUTH_PINNED := 0.62     # water at this level while pinned = under water
+const MOUTH_STANDING := 1.4    # ...and standing
+const BREATH_T := 6.0          # seconds of breath once under
+
+var test_mode := false
+var state: int = S.INTRO
+var state_t := 0.0
+var time_left := TIME_START
+
+var world: Node3D
+var hud: CanvasLayer
+var hands: Node3D
+var player: Node3D
+var cam: Camera3D
+var legs: Node3D     # first-person legs (knee pads, boots) — seen while pinned under the pipe
+var door: RefCounted
+var bot: RefCounted
+
+var in_e := false
+var in_move := Vector2.ZERO
+var in_crouch := false
+var hold_t := 0.0
+var vis_t := 0.0
+var objective := ""
+var caption := ""
+var caption_t := 0.0
+var dialog_hold := 0.0
+var lines_log: Array = []
+var cut: RefCounted          # real-time intro director (same room, same models)
+
+var pipe_lifted := false
+var vent_shut := false
+var wrong_vents := 0
+var vent_correct := 1          # the burst vent (1-9), new every run; water pours from it
+var vent_called := false
+var puff := 0.0
+var side_open := false
+var has_crowbar := false
+var jammed := false
+var hack_progress := 0.0
+var stall_t := 0.0
+var groans := 0
+var bang_t := -1.0
+var bang_done := false
+var door_line_said := false
+var door_step := 0
+var wrong_plates := 0
+var door_open := false
+var door_open_t := 0.0
+var door_loops := 0
+var loop_t := 0.0
+var mosaic_placed := 0
+var mosaic_rejects := 0
+var crouching := false
+var shimmy := false
+var vy := 0.0
+var stumbles := 0
+var route_crawled := false
+var route_jumped := false
+var route_shimmied := false
+var route_said := {}
+var water_level := WATER_START
+var breath := 1.0
+var water_warned := false
+
+func _ready() -> void:
+	world = World.new()
+	add_child(world)
+	world.build()
+	player = Node3D.new()
+	player.position = World.POS_START
+	player.rotation.y = -PI / 2
+	add_child(player)
+	cam = Camera3D.new()
+	cam.position.y = 0.22
+	cam.near = 0.05
+	cam.fov = 75
+	player.add_child(cam)
+	cam.make_current()
+	legs = world.prop("legs_kit", Vector3(0.0, 0.2, -0.05), PI / 2, player)
+	hands = Hands.new()
+	cut = Cutscene.new(self)
+	cam.add_child(hands)
+	hands.build(world)
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	door = DoorData.new()
+	door.deal(rng)
+	bot = Bot.new(door.partner_view)
+	vent_correct = rng.randi_range(1, VENT_COUNT)
+	world.set_burst_vent(vent_correct - 1)
+	hud = Hud.new()
+	add_child(hud)
+	hud.build()
+	hud.door_panel.setup(door.agent_view)   # agent side only ever gets agent_view
+	hud.door_panel.plate_pressed.connect(press_plate)
+	hud.door_panel.mosaic_place.connect(place_mosaic)
+	hud.door_panel.mosaic_ask.connect(ask_piece)
+	say(Bot.WAKE)
+	set_caption("[ALARM]  (Space — skip)", INTRO_T)
+	_mouse(true)
+	_update_hud()
+
+# ---------------------------------------------------------------- input
+func _mouse(capture: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE
+
+func _overlay() -> bool:
+	return state == S.DOOR or state == S.MOSAIC
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if state == S.CUTSCENE:
+		if (ev is InputEventKey or ev is InputEventMouseButton or ev is InputEventJoypadButton) and ev.pressed:
+			end_cutscene()      # any key skips
+			get_viewport().set_input_as_handled()
+		return
+	if ev is InputEventKey and ev.pressed and not ev.echo:
+		match ev.keycode:
+			KEY_R:
+				if state == S.FAILED or state == S.COMPLETE:
+					get_parent().call_deferred("restart")
+			KEY_E:
+				press_interact()
+			KEY_SPACE:
+				if state == S.INTRO:
+					skip_intro()
+				else:
+					jump()
+			KEY_ENTER:
+				skip_intro()
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
+				press_vent(ev.keycode - KEY_0)
+			KEY_ESCAPE:
+				_mouse(false)
+	elif ev is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		player.rotation.y -= ev.relative.x * 0.0025
+		cam.rotation.x = clamp(cam.rotation.x - ev.relative.y * 0.0025, -1.3, 1.3)
+	elif ev is InputEventMouseButton and ev.pressed and not _overlay():
+		_mouse(true)
+
+func _process(delta: float) -> void:
+	if test_mode:
+		return
+	in_e = Input.is_physical_key_pressed(KEY_E)
+	in_crouch = Input.is_physical_key_pressed(KEY_C) or Input.is_physical_key_pressed(KEY_CTRL)
+	in_move = Vector2(
+		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
+	tick(delta)
+
+# ---------------------------------------------------------------- helpers
+func say(text: String, hold := 0.0) -> void:
+	if lines_log.is_empty() or lines_log[-1] != text:
+		lines_log.append(text)
+	hud.dialog_lbl.text = text
+	dialog_hold = hold
+
+func set_caption(text: String, t := 3.0) -> void:
+	caption = text
+	caption_t = t
+
+func near(p: Vector3, dist: float) -> bool:
+	return Vector2(player.position.x - p.x, player.position.z - p.z).length() <= dist
+
+func time_text() -> String:
+	var s := int(ceil(max(0.0, time_left)))
+	@warning_ignore("integer_division")
+	return "%d:%02d" % [s / 60, s % 60]
+
+func _set_state(s: int) -> void:
+	state = s
+	state_t = 0.0
+	hold_t = 0.0
+
+## What the agent can do right now. hold > 0 = hold E that many seconds.
+func prompt() -> Dictionary:
+	match state:
+		S.PIPE:
+			return {"id": "pipe", "text": "Hold E — Lift the pipe", "hold": PIPE_HOLD}
+		S.VENTS:
+			return {"id": "", "text": "Press 1–9 — shut the burst vent", "hold": 0.0}
+		S.ELEVATOR:
+			if not side_open and near(World.POS_SIDE_DOOR, 2.2):
+				return {"id": "side", "text": "E — Open side door", "hold": 0.0}
+			if side_open and not has_crowbar and route_shimmied and near(World.POS_CROWBAR, 2.0):
+				return {"id": "crowbar", "text": "E — Take crowbar", "hold": 0.0}
+			if side_open and ((in_duct() and not in_crouch) or (not crouching and near(World.POS_DUCT_IN, 1.3))):
+				return {"id": "", "text": "Crouch — hold C", "hold": 0.0}
+			if side_open and not shimmy and in_rect(World.JUMP_ROOM) and player.position.x < World.PIPE_BAND[0] and player.position.x > 18.4:
+				return {"id": "", "text": "Space — jump the pipe", "hold": 0.0}
+			if side_open and not shimmy and player.position.x > World.PIPE_BAND[1] and near(World.POS_GAP_IN, 0.8):
+				return {"id": "shimmy", "text": "E — Back to the wall, shimmy through (A / D)", "hold": 0.0}
+			if shimmy:
+				return {"id": "", "text": "A / D — shimmy", "hold": 0.0}
+			if has_crowbar and near(World.POS_PANEL, 2.2):
+				return {"id": "jam", "text": "Hold E — Jam the elevator machinery", "hold": JAM_HOLD}
+		S.DOOR_WALK:
+			if near(World.POS_DOOR, 2.6):
+				return {"id": "touch", "text": "E — Touch the door", "hold": 0.0}
+	return {}
+
+# ---------------------------------------------------------------- actions
+## Mission 1 real-time intro (V5): played in the actual room with the actual models. The timer is
+## frozen until it ends or is skipped; then control goes straight into PIPE from the same camera spot.
+func start_cutscene(_unused := true) -> void:
+	_set_state(S.CUTSCENE)
+	hud.fade.color.a = 0.0
+	cam.position.y = EYE_PINNED
+	cam.rotation.x = CUT_PITCH
+	objective = ""
+	set_caption("", 0)
+	say("")
+	lines_log.clear()
+	hands.visible = false
+	cut.start()
+
+func end_cutscene() -> void:
+	if state != S.CUTSCENE:
+		return
+	cut.finish()
+	hands.visible = true
+	_enter_pipe()                 # timer starts now, not during the intro
+	cam.rotation.x = CUT_PITCH
+	say(Bot.WAKE, 4.0)
+	_mouse(true)
+
+func skip_intro() -> void:
+	if state == S.INTRO:
+		_enter_pipe()
+
+func _enter_pipe() -> void:
+	_set_state(S.PIPE)
+	hud.fade.color.a = 0.0
+	cam.position.y = EYE_PINNED
+	objective = "GET OUT FROM UNDER THE PIPE"
+	set_caption("", 0)
+
+func press_interact() -> void:
+	if state == S.INTRO:
+		skip_intro()
+		return
+	var pr := prompt()
+	if not pr.is_empty() and pr["hold"] == 0.0 and pr["id"] != "":
+		_do(pr["id"])
+
+func _do(id: String) -> void:
+	hands.pulse()
+	stall_t = 0.0
+	match id:
+		"pipe":
+			pipe_lifted = true
+			_set_state(S.VENTS)
+			objective = "FIND THE BURST VENT AND SHUT IT (1–9)"
+			say(Bot.PIPE, 4.0)
+			water_warned = false
+		"side":
+			side_open = true
+			set_caption("[SIDE DOOR OPENS]")
+		"shimmy":
+			shimmy = true
+			player.position = Vector3(World.POS_GAP_IN.x, 0, World.POS_GAP_IN.z)
+			player.rotation.y = 0.0     # face the back wall: D = right = deeper in
+			cam.rotation.x = 0.0
+		"crowbar":
+			has_crowbar = true
+			say(Bot.CROWBAR, 3.0)
+			world.crowbar.visible = false
+			hands.crowbar.visible = true
+			objective = "JAM THE ELEVATOR MACHINERY PANEL"
+		"jam":
+			jammed = true
+			hack_progress = 3.0
+			hands.crowbar.visible = false
+			world.jammed_bar.visible = true
+			time_left += STAGE_BONUS
+			set_caption("[CLUNK]")
+			bang_t = 1.5
+			_set_state(S.DOOR_WALK)
+			objective = "GET TO THE DOOR"
+		"touch":
+			_set_state(S.DOOR)
+			loop_t = 0.0
+			objective = "PRESS THE 6 SYMBOLS IN THE ORDER YOUR PARTNER CALLS"
+			hud.door_panel.show_plates(door_step)
+			_mouse(false)
+
+func jump() -> void:
+	if not pipe_lifted or _overlay() or state >= S.WHITEOUT or state == S.FAILED:
+		return
+	if player.position.y > 0.0 or crouching or shimmy or in_duct():
+		return
+	vy = JUMP_V
+
+func in_rect(r: Array) -> bool:
+	var p := player.position
+	return p.x >= r[0] and p.x <= r[1] and p.z >= r[2] and p.z <= r[3]
+
+func in_duct() -> bool:
+	return side_open and in_rect(World.DUCT) and player.position.x > 15.7
+
+## Can the agent step to np? Rooms come from world.walkable; the fallen pipe is a ledge:
+## grounded = blocked, airborne but too low = stumble (−3 s, back to the run-up).
+func _can_step(np: Vector3) -> bool:
+	if not world.walkable(np, side_open, crouching, shimmy, has_crowbar):
+		return false
+	var jr: Array = World.JUMP_ROOM
+	if side_open and np.x >= World.PIPE_BAND[0] and np.x <= World.PIPE_BAND[1] and np.z >= jr[2] and np.z <= jr[3]:
+		if player.position.y <= 0.0:
+			return false
+		if player.position.y < JUMP_CLEAR:
+			_stumble()
+			return false
+	return true
+
+## Route progress, shimmy exit, partner talk-through, hatch.
+func _tick_route() -> void:
+	if not side_open or state != S.ELEVATOR:
+		return
+	var x := player.position.x
+	if not route_crawled and in_duct() and x > World.JUMP_ROOM[0]:
+		route_crawled = true
+		stall_t = 0.0
+	if route_crawled and not route_jumped and in_rect(World.JUMP_ROOM) and x > World.PIPE_BAND[1]:
+		route_jumped = true
+		stall_t = 0.0
+	if shimmy:
+		if x >= World.GAP[1] - 0.05:
+			shimmy = false
+			route_shimmied = true
+			stall_t = 0.0
+			player.position.x = World.ALCOVE[0] + 0.15
+		elif x <= World.GAP[0] + 0.05:
+			shimmy = false
+	if player.position.z < -2.3 and x > 12.3 and not has_crowbar:
+		_route_line("crawl", not route_crawled, Bot.CRAWL)
+		_route_line("jump", route_crawled and not route_jumped and x > 18.45, Bot.JUMP)
+		if route_said.has("jump") and not route_said.has("jump_cap"):
+			route_said["jump_cap"] = true
+			set_caption("[A FALLEN PIPE BLOCKS THE WAY — LOOK DOWN]", 3.0)
+		_route_line("shimmy", route_jumped and not route_shimmied, Bot.SHIMMY)
+
+func _route_line(id: String, cond: bool, line: String) -> void:
+	if cond and not route_said.has(id):
+		route_said[id] = true
+		say(line, 3.0)
+
+func _stumble() -> void:
+	stumbles += 1
+	time_left -= STUMBLE_PENALTY
+	player.position = Vector3(18.9, 0, -3.5)
+	vy = 0.0
+	hands.pulse()
+	set_caption("[YOU CLIP THE PIPE AND STUMBLE]  −0:03", 3.0)
+	say(Bot.JUMP_FAIL, 3.0)
+
+func press_vent(n: int) -> void:
+	if state != S.VENTS:
+		return
+	hands.pulse()
+	if n < 1 or n > VENT_COUNT:
+		return
+	if n == vent_correct:
+		vent_shut = true
+		time_left += STAGE_BONUS
+		world.vents[n - 1].material_override.albedo_color = Color(0.3, 0.9, 0.4)
+		set_caption("[SPRINKLERS STOP]")
+		say(Bot.VENT_RIGHT, 4.0)
+		_enter_elevator()
+	else:
+		wrong_vents += 1
+		time_left -= VENT_PENALTY
+		puff = 1.0
+		water_level += WATER_SURGE
+		world.vents[n - 1].material_override.albedo_color = Color(0.9, 0.25, 0.2)
+		set_caption("[SMOKE PUFFS FROM VENT %d]  −0:05" % n)
+		say(Bot.VENT_WRONG)
+
+func _enter_elevator() -> void:
+	_set_state(S.ELEVATOR)
+	stall_t = 0.0
+	objective = "OPEN THE SIDE DOOR, TAKE THE CROWBAR, JAM THE ELEVATOR"
+
+func press_plate(idx: int) -> void:
+	if state != S.DOOR or door_open:
+		return
+	hands.pulse()
+	if door.check_plate(door_step, idx):
+		door_step += 1
+		hud.door_panel.flash_plate(idx, true)
+		if door_step >= 6:
+			door_open = true
+			door_open_t = 0.0
+			time_left += STAGE_BONUS
+			hud.door_panel.glow_all()
+			set_caption("[THE DOOR GRINDS OPEN — WHITE LIGHT]", 4.0)
+			say(Bot.DOOR_OPEN, 2.0)
+		else:
+			hud.door_panel.show_plates(door_step)
+			say(bot.door_call(door_step))   # straight on to the NEXT symbol
+	else:
+		# wrong: that step flickers, -10 s, the STEP resets (door_step is not touched)
+		wrong_plates += 1
+		time_left -= DOOR_PENALTY
+		hud.door_panel.flash_plate(idx, false)
+		set_caption("[STEP %d FLICKERS]  −0:10" % (door_step + 1))
+		say(Bot.DOOR_WRONG, 3.0)
+
+## Agent picks up a piece and reads its glyph out; the partner names the picture part
+## from HIS key. (Single player: the click stands in for the agent's voice.)
+func ask_piece(piece: int) -> void:
+	if state != S.MOSAIC:
+		return
+	var glyph: String = door.agent_view["tray"][piece]
+	set_caption("YOU: \"I've got a %s.\"" % DoorData.GLYPHS[glyph], 4.0)
+	say(bot.describe_glyph(glyph), 6.0)
+
+## Agent puts the piece in a slot. The host rule decides; the partner reacts.
+## Wrong slot: -5 s, piece comes back. Only the agent sees the frame outlines.
+func place_mosaic(piece: int, slot: int) -> bool:
+	if state != S.MOSAIC:
+		return false
+	hands.pulse()
+	var ok: bool = door.check_mosaic(piece, slot)
+	say(bot.confirm_mosaic(door.agent_view["tray"][piece], ok), 3.0)
+	if not ok:
+		mosaic_rejects += 1
+		time_left -= MOSAIC_PENALTY
+		set_caption("[THE PIECE SPITS BACK OUT]  −0:05", 3.0)
+		hud.door_panel.reject_piece(piece)
+		return false
+	hud.door_panel.lock_piece(piece, slot)
+	mosaic_placed += 1
+	if mosaic_placed >= 6:
+		_set_state(S.WHITEOUT)
+		hud.door_panel.visible = false
+		objective = ""
+		set_caption("", 0)
+		say("")
+	return true
+
+func _fail(title := "MISSION FAILED") -> void:
+	_set_state(S.FAILED)
+	hud.door_panel.visible = false
+	hud.set_breath(1.0, 0.0)
+	hud.big(title, "TRY AGAIN (R)", Color(1, 0.3, 0.25))
+	_mouse(true)
+
+# ---------------------------------------------------------------- tick
+func tick(d: float) -> void:
+	state_t += d
+	vis_t += d
+	dialog_hold = max(0.0, dialog_hold - d)
+	caption_t = max(0.0, caption_t - d)
+	match state:
+		S.CUTSCENE:
+			cut.update(state_t)
+			if state_t >= CUT_LEN:
+				end_cutscene()
+		S.INTRO:
+			hud.fade.color.a = clamp(1.0 - state_t / 3.0, 0.0, 1.0)
+			cam.position.y = lerp(0.22, EYE_PINNED, clamp(state_t / INTRO_T, 0.0, 1.0))
+			if state_t >= INTRO_T:
+				_enter_pipe()
+		S.WHITEOUT:
+			hud.white.color.a = clamp(state_t / 1.5, 0.0, 1.0)
+			if state_t >= 2.5:      # 1.5 s to white, one silent beat, then the card
+				hud.big("LAST WEEK", "", Color.BLACK)
+			if state_t >= 5.5:
+				_set_state(S.COMPLETE)
+				hud.big("LAST WEEK", "MISSION 1 COMPLETE — time remaining: %s\nPress R to play again" % time_text(), Color.BLACK)
+				_mouse(true)
+		S.COMPLETE, S.FAILED:
+			pass
+		_:
+			time_left -= d
+			if time_left <= 0.0:
+				time_left = 0.0
+				_fail()
+			else:
+				_tick_play(d)
+	_tick_visuals(d)
+	_update_hud()
+
+func _tick_play(d: float) -> void:
+	# crouch: hold C. In the duct you can't stand up (ceiling), so you stay low.
+	crouching = pipe_lifted and not shimmy and player.position.y <= 0.0 and (in_crouch or in_duct())
+	# jump arc
+	if player.position.y > 0.0 or vy > 0.0:
+		vy -= GRAVITY * d
+		player.position.y = max(0.0, player.position.y + vy * d)
+		if player.position.y <= 0.0:
+			vy = 0.0
+	# movement (pinned under the pipe / hands on the door = no walking)
+	if pipe_lifted and not _overlay() and in_move != Vector2.ZERO:
+		var p := player.position
+		var dir: Vector3
+		if shimmy:
+			dir = Vector3(sign(in_move.x), 0, 0) * SHIMMY_SPEED * d     # A/D only, along the wall
+		else:
+			var spd := CROUCH_SPEED if crouching else SPEED
+			dir = Vector3(in_move.x, 0, in_move.y).normalized().rotated(Vector3.UP, player.rotation.y) * spd * d
+		# while crouched in the duct, standing (letting go of C) means no forward progress
+		if in_duct() and not in_crouch:
+			dir = Vector3.ZERO
+		var st := stumbles
+		var nx := p.x
+		var nz := p.z
+		if dir.x != 0.0 and _can_step(Vector3(p.x + dir.x, 0, p.z)):
+			nx = p.x + dir.x
+		if st == stumbles and dir.z != 0.0 and _can_step(Vector3(nx, 0, p.z + dir.z)):
+			nz = p.z + dir.z
+		if st == stumbles:      # a stumble already moved the agent back to the run-up
+			player.position = Vector3(nx, player.position.y, nz)
+	_tick_route()
+	# hold-E interactions
+	var pr := prompt()
+	var need: float = pr.get("hold", 0.0)
+	if need > 0.0 and in_e:
+		hold_t += d
+		if hold_t >= need:
+			hold_t = 0.0
+			_do(pr["id"])
+	else:
+		hold_t = 0.0
+
+	if bang_t > 0.0:
+		bang_t -= d
+		if bang_t <= 0.0:
+			bang_done = true
+			set_caption("[BANGING FROM ABOVE — muffled voices, fists on the elevator doors]", 4.0)
+			say(Bot.BANGING, 4.0)
+
+	_tick_water(d)
+	if state == S.FAILED:
+		return
+
+	match state:
+		S.VENTS:
+			if not vent_called and dialog_hold <= 0.0:
+				vent_called = true
+				say(bot.vent_call(world.vent_info[vent_correct - 1]), 6.0)
+		S.ELEVATOR:
+			if state_t - d < 0.01:
+				set_caption("[ELEVATOR DING]")
+			if dialog_hold <= 0.0 and state_t < 8.0:
+				say(Bot.ELEVATOR)
+			# Partner's simulated hack: only advances with the agent's crowbar work.
+			var jam_part: float = hold_t / JAM_HOLD if pr.get("id", "") == "jam" else 0.0
+			hack_progress = float(side_open) + float(has_crowbar) + jam_part
+			if jam_part > 0.0:
+				stall_t = 0.0
+			stall_t += d
+			if stall_t >= STALL_T:
+				stall_t = 0.0
+				groans += 1
+				set_caption("[THE ELEVATOR GROANS LOWER]")
+		S.DOOR_WALK:
+			if bang_done and dialog_hold <= 0.0 and not door_line_said and near(World.POS_DOOR, 9.0):
+				door_line_said = true
+				say(Bot.DOOR)
+		S.DOOR:
+			if door_open:
+				door_open_t += d
+				if door_open_t >= 1.5:
+					_set_state(S.MOSAIC)
+					objective = "REBUILD THE MOSAIC — DESCRIBE EACH PIECE, MATCH IT TO AN OUTLINE"
+					hud.door_panel.show_mosaic()
+					say(Bot.MOSAIC)
+			else:
+				loop_t += d
+				if loop_t >= LOOP_PERIOD:
+					loop_t -= LOOP_PERIOD
+					door_loops += 1
+					set_caption("[THE SEQUENCE LOOPS]", 2.0)
+				if dialog_hold <= 0.0:
+					say(bot.door_call(door_step))
+
+## Beat 1 risk: the burst main keeps filling the room until the right vent is shut.
+## Water over your mouth drains your breath; out of breath = drowned.
+func _tick_water(d: float) -> void:
+	if vent_shut:
+		water_level = lerp(water_level, WATER_SAFE, min(1.0, d * 0.9))
+		breath = min(1.0, breath + d)
+		return
+	if state != S.PIPE and state != S.VENTS:
+		return
+	water_level += WATER_RISE * d
+	var mouth := MOUTH_STANDING if pipe_lifted else MOUTH_PINNED
+	if not water_warned and water_level >= mouth - 0.15:
+		water_warned = true
+		say(Bot.WATER_STANDING if pipe_lifted else Bot.WATER_PINNED, 3.0)
+		set_caption("[WATER RISING]", 3.0)
+	if water_level >= mouth:
+		breath -= d / BREATH_T
+		if breath <= 0.0:
+			breath = 0.0
+			_fail("YOU DROWNED")
+	else:
+		breath = min(1.0, breath + d * 0.5)
+
+func _tick_visuals(d: float) -> void:
+	var k: float = min(1.0, d * 3.0)
+	if state != S.INTRO and state != S.CUTSCENE:
+		cam.position.y = lerp(cam.position.y, (EYE_CROUCH if crouching else EYE) if pipe_lifted else EYE_PINNED, k)
+	puff = max(0.0, puff - d * 0.5)
+	var smoke: float = (0.35 if vent_shut else 1.0) + puff
+	world.env.fog_density = 0.05 * smoke
+	for i in world.smoke.size():
+		var q: MeshInstance3D = world.smoke[i]
+		q.position.x += sin(vis_t * 0.3 + i) * d * 0.3
+		q.material_override.albedo_color.a = 0.3 * min(smoke, 1.5)
+	world.water.position.y = water_level
+	var pouring := not vent_shut and not (state == S.CUTSCENE and state_t < Cutscene.BURST_T)
+	world.animate_pour(vis_t, pouring, water_level)
+	legs.visible = not pipe_lifted and state != S.CUTSCENE
+	for s in world.sprinklers:
+		s.visible = not vent_shut
+	var mouth := MOUTH_STANDING if pipe_lifted else MOUTH_PINNED
+	var wet: float = clamp(1.0 - (mouth - water_level) / 0.3, 0.0, 1.0) if not vent_shut else 0.0
+	hud.set_breath(breath, wet)
+	world.alarm_light.light_energy = 2.2 + sin(vis_t * 6.0) * 1.2
+	world.alarm_light2.light_energy = 2.2 + sin(vis_t * 6.0 + 1.5) * 1.2
+	world.animate_fire(vis_t)
+	world.fire_light.light_energy = 2.2 + sin(vis_t * 13.0) * 0.4 + sin(vis_t * 7.3) * 0.3
+	if pipe_lifted:
+		world.pipe.position = world.pipe.position.lerp(Vector3(4.6, 0.3, 0.4), k)
+		world.pipe.rotation.y = lerp(world.pipe.rotation.y, 0.4, k)
+	var elev_on := state == S.ELEVATOR
+	world.elev_light.light_energy = (1.5 + sin(vis_t * 4.0) * 0.5) if elev_on else 0.0
+	world.elev_indicator.position.y = lerp(world.elev_indicator.position.y, 2.85 - min(groans, 6) * 0.1, k)
+	world.hatch.position.y = lerp(world.hatch.position.y, 3.4 if has_crowbar else 1.1, k)
+	world.side_door.position.x = lerp(world.side_door.position.x, 12.45 if side_open else 13.6, k)
+	world.living_door.position.y = lerp(world.living_door.position.y, 4.3 if door_open else 1.4, k * 0.4)
+	world.white_light.light_energy = lerp(world.white_light.light_energy, 8.0 if door_open else 0.0, k)
+	world.door_light.light_energy = 2.0 + sin(vis_t * 2.0) * 0.5   # it hums
+	for i in world.plates.size():
+		world.plates[i].material_override.albedo_color = Color(1, 0.95, 0.5) if door_open else Color(0.55, 0.6, 0.66)
+	# hands
+	hands.moving = pipe_lifted and not _overlay() and in_move != Vector2.ZERO and state < S.WHITEOUT
+	hands.effort = 0.0
+	if state == S.INTRO or state == S.CUTSCENE or (state == S.PIPE and hold_t <= 0.0):
+		hands.set_pose("push", 0.003)          # palms flat on the pipe, trembling
+	elif state == S.PIPE:
+		hands.effort = hold_t / PIPE_HOLD
+		hands.set_pose("lift", 0.004 + 0.02 * hands.effort)
+	elif hold_t > 0.0:
+		hands.effort = hold_t / JAM_HOLD
+		hands.set_pose("heave", 0.006 + 0.015 * hands.effort)
+	elif shimmy:
+		hands.set_pose("shimmy")
+	elif player.position.y > 0.0:
+		hands.set_pose("jump")
+	elif crouching:
+		hands.set_pose("crouch")
+	elif state == S.DOOR:
+		hands.set_pose("point")
+	elif state == S.MOSAIC:
+		hands.set_pose("pinch")
+	elif has_crowbar and not jammed:
+		hands.set_pose("crowbar")
+	elif state == S.VENTS:
+		hands.set_pose("ready")
+	else:
+		hands.set_pose("idle")
+
+func _update_hud() -> void:
+	hud.timer_lbl.text = time_text()
+	hud.timer_lbl.add_theme_color_override("font_color", Color(1, 0.3, 0.25) if time_left < 30.0 else Color.WHITE)
+	hud.obj_lbl.text = objective
+	hud.caption_lbl.text = caption if caption_t > 0.0 else ""
+	var pr := prompt()
+	hud.prompt_lbl.text = pr.get("text", "")
+	var need: float = pr.get("hold", 0.0)
+	hud.ring.value = hold_t / need if need > 0.0 else 0.0
+	hud.ring.visible = not _overlay() and state < S.WHITEOUT
+	hud.ring.queue_redraw()
+	var steps: int = clamp(int(hack_progress), 0, 3)
+	var txt: String = "CCTV: HOLDING ELEVATOR…" + [" 3…", " 3… 2…", " 3… 2… 1…", " HELD"][steps]
+	if state == S.ELEVATOR and stall_t > STALL_T * 0.5:
+		txt += "  (STALLED — keep working!)"
+	hud.set_hack(txt, hack_progress, state == S.ELEVATOR or (state == S.DOOR_WALK and state_t < 4.0))
