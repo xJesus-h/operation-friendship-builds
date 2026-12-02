@@ -25,6 +25,7 @@ const SCREEN_W := 0.62
 const SCREEN_H := 0.34875
 
 var cam: Camera3D
+var cam_tiles: Array = []         # the 4 CCTV tiles on the left monitor
 var operator: Node3D
 var screen_vp: SubViewport
 
@@ -448,9 +449,7 @@ func _build_desk() -> void:
 	var tiles: Array[Color] = [Color(0.2, 0.42, 0.45), Color(0.3, 0.34, 0.36), Color(0.16, 0.3, 0.36), Color(0.28, 0.4, 0.4)]
 	for i in 4:
 		var c := Vector3(-0.152 + float(i % 2) * 0.304, 0.084 - float(i / 2) * 0.168, 0.002)
-		fbox(c, Vector3(0.292, 0.156, 0.002), tiles[i], ml)
-		fbox(c + Vector3(0, -0.05, 0.002), Vector3(0.292, 0.05, 0.001), tiles[i].darkened(0.35), ml)
-		fbox(c + Vector3(0.05 - float(i) * 0.03, -0.005, 0.002), Vector3(0.05, 0.07, 0.001), tiles[i].darkened(0.55), ml)
+		cam_tiles.append(fbox(c, Vector3(0.292, 0.156, 0.002), tiles[i], ml))   # live feed goes here (show_cams)
 		label("CAM %d" % (i + 1), c + Vector3(-0.09, 0.055, 0.005), 40, Color(0.85, 1.0, 1.0), ml)
 		led(c + Vector3(0.125, 0.058, 0.004), Color(1.0, 0.15, 0.1), 3.0, ml, 0.01)
 
@@ -639,3 +638,17 @@ func intro(t: float) -> void:
 
 func seat_view() -> void:
 	intro(4.0)
+
+
+## Put the LIVE CCTV textures (van_ui.cam_tex) on the left monitor's 4 tiles.
+func show_cams(texs: Array) -> void:
+	for i in mini(texs.size(), cam_tiles.size()):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_texture = texs[i]
+		var q := QuadMesh.new()            # a quad maps the whole frame (a box would split it across faces)
+		q.size = Vector2(0.292, 0.156)
+		var tile: MeshInstance3D = cam_tiles[i]
+		tile.mesh = q
+		tile.position.z += 0.0015
+		tile.material_override = m

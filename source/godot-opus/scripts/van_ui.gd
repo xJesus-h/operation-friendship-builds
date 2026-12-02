@@ -184,55 +184,71 @@ func show_screen(s: String) -> void:
 		pages[k].visible = k == s
 		(menu[k] as Button).add_theme_color_override("font_color", C_ORANGE if k == s else Color(0.92, 0.9, 0.82))
 
-## CAMERAS: 4 low-rate feeds of the room (a local render; the clues that matter are not in shot).
+## CAMERAS: LIVE feeds from the real cameras in the agent's world (streamed by the host, see cctv.gd).
+const CAM_NAMES := ["CAM 1 · PUMP ROOM", "CAM 2 · CORRIDOR", "CAM 3 · LIFT LOBBY", "CAM 4 · THE DOOR"]
+var cam_tex: Array = []          # ImageTexture per camera
+var cam_age: Array = [99.0, 99.0, 99.0, 99.0]
+var cam_status: Array = []       # "● LIVE" / "NO SIGNAL" labels
+var cam_frames := 0
+
 func _build_cameras(page: VBoxContainer) -> void:
-	page.add_child(_lbl("CCTV — 1 fps, smoke-damaged. The vents, the breaker panel and the floor sign are NOT in shot: only the agent can read those.", 15, C_TEAL.lightened(0.4)))
+	page.add_child(_lbl("CCTV — LIVE from the agent's facility. Low resolution: you can see where he is and what happens, not the small print — he reads that to you.", 15, C_TEAL.lightened(0.4)))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	page.add_child(grid)
-	var shots := [
-		["CAM 1 · PUMP ROOM", Vector3(0.4, 2.7, 3.6), Vector3(5.0, 0.4, -0.5)],
-		["CAM 2 · CORRIDOR", Vector3(10.0, 2.6, 1.4), Vector3(16.0, 1.0, 0.0)],
-		["CAM 3 · LIFT LOBBY", Vector3(13.0, 2.6, 0.8), Vector3(20.0, 1.0, 1.6)],
-		["CAM 4 · THE DOOR", Vector3(16.0, 2.4, -0.5), Vector3(22.0, 1.2, -1.0)],
-	]
-	var first: SubViewport = null
-	for i in shots.size():
+	for i in CAM_NAMES.size():
 		var box := Control.new()
 		box.custom_minimum_size = Vector2(470, 200)
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		box.clip_contents = true
 		grid.add_child(box)
-		var svc := SubViewportContainer.new()
-		svc.stretch = true
-		svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-		box.add_child(svc)
-		var svp := SubViewport.new()
-		svp.size = Vector2i(480, 220)
-		svp.render_target_update_mode = SubViewport.UPDATE_ONCE
-		svc.add_child(svp)
-		if first == null:
-			svp.own_world_3d = true
-			if cam_live:
-				var w := World.new()
-				svp.add_child(w)
-				w.build()
-			first = svp
-		else:
-			svp.world_3d = first.find_world_3d()
-		var cam := Camera3D.new()
-		cam.fov = 70
-		svp.add_child(cam)
-		cam.position = shots[i][1]
-		cam.look_at_from_position(shots[i][1], shots[i][2])
-		cam.current = true
-		cam_views.append(svp)
-		var tag := _lbl(shots[i][0], 15, Color.WHITE)
+		var bg := ColorRect.new()
+		bg.color = Color(0.02, 0.03, 0.03)
+		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		box.add_child(bg)
+		var tr := TextureRect.new()
+		tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		var it := ImageTexture.new()
+		tr.texture = it
+		box.add_child(tr)
+		cam_tex.append(it)
+		cam_views.append(tr)
+		var tag := _lbl(CAM_NAMES[i], 15, Color.WHITE)
 		tag.position = Vector2(8, 4)
 		box.add_child(tag)
+		var st := _lbl("NO SIGNAL", 15, C_RED)
+		st.position = Vector2(8, 24)
+		box.add_child(st)
+		cam_status.append(st)
+
+## A live frame arrived (network or solo in-process).
+func show_frame(i: int, jpg: PackedByteArray) -> void:
+	if i < 0 or i >= cam_tex.size():
+		return
+	var img := Image.new()
+	if img.load_jpg_from_buffer(jpg) != OK:
+		return
+	var it: ImageTexture = cam_tex[i]
+	if it.get_size() == Vector2(img.get_size()):
+		it.update(img)
+	else:
+		it.set_image(img)
+	cam_age[i] = 0.0
+	cam_frames += 1
+
+func _tick_cams(delta: float) -> void:
+	for i in cam_status.size():
+		cam_age[i] += delta
+		var live: bool = cam_age[i] < 2.0
+		var lb: Label = cam_status[i]
+		lb.text = ("● REC  LIVE" if fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.6 else "   REC  LIVE") if live else "NO SIGNAL"
+		lb.add_theme_color_override("font_color", C_RED if not live else Color(1, 0.3, 0.25))
 
 ## VENTS: telemetry by SERIAL only (12 lines, some in other rooms). Burst = pressure FALLING + steam RISING.
 func _build_vents(page: VBoxContainer) -> void:
@@ -395,11 +411,7 @@ func _process(delta: float) -> void:
 	vg.poll()
 	refresh()
 	ping_t = max(0.0, ping_t - delta)
-	cam_t += delta
-	if cam_t >= 1.0 and screen == "CAMERAS":
-		cam_t = 0.0
-		for v in cam_views:
-			v.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_tick_cams(delta)
 
 func refresh() -> void:
 	var sn: Dictionary = vg.snap

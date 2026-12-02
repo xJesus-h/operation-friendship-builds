@@ -108,6 +108,15 @@ func run(_boot: Node) -> void:
 		and not v.view["lift"].has("floor") and not v.view["lift"].has("breakers") and not got["snap"].has("plates"),
 		"no agent_view data crossed the wire")
 	ok(ui.vent_rows.size() == 12 and ui.door_syms.size() == 6 and ui.cells.size() == 12, "van UI built from the received data")
+	# live CCTV: real cameras in the host's world -> JPEG frames over ENet channel 2 -> van screen
+	var cc := preload("res://scripts/cctv.gd").new()
+	g.add_child(cc)
+	cc.setup(g, hl.send_cam)
+	var seen := {}
+	cl.cam_frame.connect(func(i, jpg): seen[i] = true; ui.show_frame(i, jpg))
+	ok(await until(func(): return seen.size() == 4, 6.0), "LIVE CCTV: frames from all 4 host cameras reach the van (%d sent, %d received)" % [cc.frames, cl.cam_rx])
+	ok(ui.cam_frames >= 4 and ui.cam_tex[0].get_width() > 0, "LIVE CCTV: van decodes the frames onto its CAMERAS screen")
+	ok(cc.avatar != null and (g.cam.cull_mask & cc.AVATAR_LAYER) == 0, "the agent's body is on camera but hidden from his own first-person view")
 
 	print("--- 2. one shared clock")
 	g.skip_intro()
