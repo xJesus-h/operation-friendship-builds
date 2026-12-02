@@ -538,5 +538,23 @@ func run(boot: Node) -> void:
 	adv(2.0)
 	ok(g.time_left < 299.0 and g.water_level > Game.WATER_START, "after the intro: clock running, water rising")
 
+	# ---- SOUND (V6): sounds + cues only, no voices; buses + mute
+	var sfx := ["alarm_loop", "water_loop", "steam_loop", "breath_loop", "pipe_burst", "splash", "surge", "ding", "groan",
+		"shriek", "clunk", "click", "plate_press", "buzz_wrong", "chime_ok", "key_beep", "key_ok", "ping", "radio_crackle",
+		"step_0", "step_wet_0", "tick", "door_grind", "whiteout", "banging", "ui_click"]
+	var loaded := sfx.filter(func(n): return Audio._stream(n) != null)
+	ok(loaded.size() == sfx.size(), "sound: all %d sounds load (%d)" % [sfx.size(), loaded.size()])
+	ok((Audio._stream("water_loop") as AudioStreamWAV).loop_mode == AudioStreamWAV.LOOP_FORWARD, "sound: ambience loops are seamless loops")
+	Audio.cue("[ELEVATOR DING]")
+	var c1: String = Audio.last
+	Audio.cue("[THE LIFT GROANS — IT'S SLIPPING]")
+	var c2: String = Audio.last
+	Audio.cue("[KEYPAD BUZZ — the van's code was wrong]")
+	ok(c1 == "ding" and c2 == "groan" and Audio.last == "buzz_wrong", "sound: caption cues play their sounds (ding / groan / buzz)")
+	ok(AudioServer.get_bus_index("SFX") > 0 and AudioServer.get_bus_index("Ambience") > 0 and AudioServer.get_bus_index("UI") > 0, "sound: separate SFX / Ambience / UI buses")
+	Audio.set_muted(true)
+	var m := AudioServer.is_bus_mute(0)
+	Audio.set_muted(false)
+	ok(m and not AudioServer.is_bus_mute(0), "sound: M mutes everything")
 	print("FABLE TEST: ALL PASS" if fails == 0 else "FABLE TEST: %d FAILED" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
