@@ -6,17 +6,20 @@ extends RefCounted
 ## requests a van player sends over the network. The host judges every one of them.
 
 const DoorData := preload("res://scripts/door_data.gd")
+const World := preload("res://scripts/world.gd")
 
 const WAKE := "Hey — HEY! Open your eyes! Can you hear me? You're pinned and the water's coming in FAST. Do NOT pass out on me!"
 const WATER_PINNED := "It's at your chin — LIFT that pipe! Hold it, push, NOW!"
 const PIPE := "You're out — good, GOOD. Nine vents over you, one of them is pouring. Read me its serial and I'll close the valve!"
-const VENT_CALL := "Which pipe is pouring? Read me the serial — press 1-9 on that vent's number."
+const VENT_CALL := "Which pipe is pouring? Read me its serial — press 1-9 for that vent. I'll shut its main and crank it."
+const BLEED := "Main %s is shut — it's backing up into main %s! Bleed tap there is %s: stand under it and HOLD E!"
 const WATER_STANDING := "It's up to your chest! Find that serial — GO!"
 const VENT_WRONG := "That wasn't it — I opened the wrong valve, another pipe's blown! Read it again, slower!"
 const VENT_RIGHT := "THAT'S it — water's stopping! Don't celebrate. Corridor. MOVE."
-const ELEVATOR := "Elevator's dropping! I can override it but I need a 2-digit code. My note: %s. Read me the floor sign by the lift and the breaker panel by the side door!"
-const CODE_IN := "Code's in — side door's unlocked. I'm on the lift brake: move while it's HELD, freeze when it slips!"
-const CODE_BAD := "Keypad says no — I'll re-check your numbers…"
+const ELEVATOR := "Elevator's dropping! I've got the panel wiring: get to the breakers by the side door and read me the lamps (1-8)."
+const FLIPS := "Got your lamps. Flip %s — in that order, or the master trips."
+const CODE_IN := "Lift power's on — side door's unlocked. I'm on the lift brake: move while it's HELD, freeze when it slips!"
+const CODE_BAD := "Master tripped — panel reset! Read me the lamps again…"
 const CRAWL := "Down — get down, there's a duct. Crawl it, slow."
 const JUMP := "Pipe across — jump it. Don't think, just jump."
 const JUMP_FAIL := "Up — you're okay. Again. Jump it."
@@ -36,40 +39,52 @@ const HOLD_ON := 0.55         # brake pressure the bot keeps between (inside the
 const HOLD_OFF := 0.7
 
 var view: Dictionary
-var heard := {}               # what the agent has read out: floor, breakers
-var typing: Array = []
-var type_t := 0.0
 var holding := false
-var valve := ""                # serial the agent read out, waiting to be keyed in
+var valve := ""                # serial the agent read out, waiting to be worked on the manifold
 var valve_t := 0.0
+var cranking := false
+var last_crank := 0.0
+var plan_line := ""            # the flips the bot calls once it has the lamps
 
 func _init(partner_view: Dictionary) -> void:
 	view = partner_view
 
-## The agent read something out (solo: pressing E on the sign/panel stands in for the agent's voice).
+## The agent read something out (solo: keys 1-9 under the vents / flips at the panel stand in for his voice).
 func hear(kind: String, value) -> void:
 	if kind == "serial":
 		valve = str(value)
 		valve_t = 0.0
-		return
-	heard[kind] = value
-	if heard.has("floor") and heard.has("breakers") and typing.is_empty():
-		typing = DoorData.code_from(view, heard["floor"], heard["breakers"])
-		type_t = 0.0
+	elif kind == "lamps":
+		var p := plan(view, value)
+		plan_line = FLIPS % ", ".join(p.map(func(i): return str(i + 1))) if not p.is_empty() else ""
 
 ## Called from game.tick() in solo mode. Only van requests, nothing else.
 func tick(g, d: float) -> void:
-	if not typing.is_empty() and not g.code_ok:
-		type_t += d
-		if type_t >= DIGIT_GAP:
-			type_t = 0.0
-			g.van_request("digit", typing.pop_front())
-	if valve != "":
+	if plan_line != "" and g.state == g.S.ELEVATOR and not g.code_ok and g.near(World.POS_BREAKERS, 1.6) and g.dialog_hold <= 0.0:
+		g.say(plan_line, 6.0)
+		plan_line = ""
+	if valve != "" and g.state == g.S.VENTS:
 		valve_t += d
-		if valve_t >= DIGIT_GAP * 3:
-			var s := valve
-			valve = ""
-			g.van_request("valve", s)
+		if valve_t >= DIGIT_GAP * 3 and not cranking:
+			var n: int = g.door.valve(valve)
+			if n == 0 or not g.van_request("select", valve):
+				valve = ""
+				return
+			var m := DoorData.main_of(n - 1)
+			for k in 3:
+				if not g.main_open[k]:
+					g.van_request("main", k)        # reopen anything left shut
+			g.van_request("main", m)
+			var o: int = g.overflow_of(m)
+			g.say(BLEED % ["ABC"[m], "ABC"[o], view["vents"]["bleed"][o]], 6.0)
+			cranking = true
+			g.van_request("crank", true)
+	# stop when the valve has turned (crank snaps back to 0) or the beat is over
+	if cranking and (g.state != g.S.VENTS or (last_crank > 0.5 and g.crank < last_crank)):
+		cranking = false
+		valve = ""
+		g.van_request("crank", false)
+	last_crank = g.crank
 	if g.code_ok and not g.jammed and g.state == g.S.ELEVATOR:
 		var want: bool = g.lift_p < HOLD_ON or (holding and g.lift_p < HOLD_OFF)
 		if want != holding:
@@ -80,7 +95,55 @@ func tick(g, d: float) -> void:
 		g.van_request("hold", false)
 
 func lift_call() -> String:
-	return ELEVATOR % DoorData.note_text(view)
+	return ELEVATOR
+
+## Which breakers to flip (0-based), in an order that never trips the master. view = partner_view only;
+## lamps = what the agent read out.
+static func plan(pv: Dictionary, lamps: Array) -> Array:
+	var bus: Array = pv["lift"]["bus"]
+	var jumpers: Array = pv["lift"]["jumpers"]
+	var sim := func(ls: Array, i: int) -> Array:
+		var r := ls.duplicate()
+		r[i] = not r[i]
+		for j in jumpers:
+			if j[0] == i:
+				r[j[1]] = not r[j[1]]
+		return r
+	var good := func(ls: Array, want_solved: bool) -> bool:
+		var c := {"L": [0, 0], "P": [0, 0], "F": [0, 0]}
+		for i in ls.size():
+			c[bus[i]][1] += 1
+			if ls[i]:
+				c[bus[i]][0] += 1
+		if want_solved:
+			return c["L"][0] == c["L"][1] and c["P"][0] == 0
+		return not (c["L"][0] * 2 > c["L"][1] and c["P"][0] * 2 > c["P"][1])
+	var best: Array = []
+	for mask in 1 << lamps.size():
+		var ls := lamps.duplicate()
+		var set: Array = []
+		for i in lamps.size():
+			if mask & (1 << i):
+				ls = sim.call(ls, i)
+				set.append(i)
+		if good.call(ls, true) and (best.is_empty() or set.size() < best.size()):
+			best = set
+	# order: greedily pick a next flip that doesn't trip
+	var ls2 := lamps.duplicate()
+	var order: Array = []
+	var left := best.duplicate()
+	while not left.is_empty():
+		var picked := -1
+		for i in left:
+			if good.call(sim.call(ls2, i), false):
+				picked = i
+				break
+		if picked < 0:
+			picked = left[0]
+		ls2 = sim.call(ls2, picked)
+		order.append(picked)
+		left.erase(picked)
+	return order
 
 ## The call-out for the step the agent is ON. It always names the NEXT symbol needed.
 func door_call(step: int) -> String:

@@ -107,39 +107,66 @@ func run(boot: Node) -> void:
 	for sr in serials:
 		su0[sr] = true
 	ok(serials.size() == 9 and su0.size() == 9, "9 different serials stencilled on the vents")
-	ok(not g.door.partner_view["vents"].has("serials") and not g.door.partner_view["vents"].has("leak")
-		and g.door.agent_view["vents"].has("leak"), "only the agent knows the serials and which pipe leaks")
+	var vv: Dictionary = g.door.partner_view["vents"]
+	ok(not vv.has("leak") and vv["mains"].size() == 3 and vv["mains"][0].size() == 3 and vv["bleed"].size() == 3
+		and g.door.agent_view["vents"].has("leak"), "van has the manifold (3 mains x 3 serials + bleed taps), only the agent knows the leak")
 	adv(4.5)
 	ok(g.hud.dialog_lbl.text == Bot.VENT_CALL, "solo bot asks for the serial of the pouring pipe")
-	var w1: int = 1 if g.vent_correct != 1 else 2
-	var w2: int = 9 if g.vent_correct != 9 else 8
+	ok(g.hud.steps_lbl.text.begins_with("○ Agent: read the POURING"), "tutorial step card on the agent HUD")
+	var leak: int = g.vent_correct
+	var vm: int = DoorData.main_of(leak - 1)
+	var vo: int = Game.overflow_of(vm)
 	var t: float = g.time_left
-	var lvl: float = g.water_level
-	key(KEY_0 + w1)
-	ok(g.door.serial_of(w1) in g.caption and g.state == S.VENTS, "solo: number key reads that vent's serial out")
-	adv(2.5)
-	var wp: Vector3 = g.world.vent_info[w1 - 1]["pos"]
-	# 2.5 s of clock ran while the bot typed
-	ok(absf(g.time_left - (t - 2.5 - 5.0)) < 0.1 and g.vent_bursts == 1 and g.state == S.VENTS,
-		"bot types the serial, wrong pipe bursts: -5 s")
-	ok(g.water_level > lvl + Game.WATER_SURGE * 0.9
-		and Vector2(g.world.pours[1].position.x - wp.x, g.world.pours[1].position.z - wp.z).length() < 0.3,
-		"burst pipe: water surges, second pour under that vent")
-	ok(g.hud.dialog_lbl.text.ends_with(Bot.VENT_WRONG), "wrong vent partner line")
+	ok(not g.van_request("select", "ZZ-Z") and near(g.time_left, t - 3.0), "unknown valve: -3 s")
+	# valve is seized while its main is live
+	ok(g.van_request("select", g.door.leak_serial()) and g.van_request("crank", true), "van selects the valve and cranks")
+	adv(1.0)
+	ok(g.crank == 0.0 and "WON'T BUDGE" in g.caption, "seized: crank does nothing while its main is live")
+	g.van_request("crank", false)
+	ok(g.van_request("main", vm) and not g.main_open[vm] and g.snapshot()["steps"][1][1], "van shuts the main (step 2 ticks)")
+	# shut main backs pressure into the next one; the first burst is a free practice
 	t = g.time_left
-	lvl = g.water_level
-	ok(not g.van_request("valve", "ZZ-Z") and near(g.time_left, t - 3.0) and near(g.water_level, lvl) and g.state == S.VENTS,
-		"unknown serial: keypad buzz, -3 s, no surge")
-	g.close_valve(g.door.serial_of(w2))
-	ok(near(g.time_left, t - 8.0) and g.vent_bursts == 2 and g.state == S.VENTS and not g.vent_shut, "second wrong pipe bursts: -5 s")
-	g.close_valve(g.door.leak_serial())
-	ok(near(g.time_left, t - 8.0 + 30.0) and g.vent_shut and g.state == S.ELEVATOR, "leaking vent shut: +30 s, on to elevator")
+	adv(10.1)
+	ok(g.vent_bursts == 0 and near(g.time_left, t - 10.1) and "PRACTICE" in g.caption and g.pressure[vo] < 0.6,
+		"overflow main reaches red: first burst is a free practice")
+	# the agent bleeds the overflow main's tap
+	var bi: int = g.door.agent_view["vents"]["serials"].find(vv["bleed"][vo])
+	var bp2: Vector3 = g.world.vent_info[bi]["pos"]
+	g.player.position = Vector3(bp2.x, 0, bp2.z)
+	g.in_e = true
+	var pr0: float = g.pressure[vo]
+	adv(1.0)
+	ok(g.bleeding == vo and g.pressure[vo] < pr0 and "BLEEDING" in g.caption, "agent holds E under the bleed tap: pressure falls")
+	# wrong valve on the shut main: that healthy pipe floods
+	var w1: int = vm * 3 + 1 if vm * 3 + 1 != leak else vm * 3 + 2
+	t = g.time_left
+	var lvl: float = g.water_level
+	g.van_request("select", g.door.serial_of(w1))
+	g.van_request("crank", true)
+	adv(10.05)
+	g.van_request("crank", false)
+	var wp: Vector3 = g.world.vent_info[w1 - 1]["pos"]
+	ok(g.vent_bursts == 1 and absf(g.time_left - (t - 10.05 - 5.0)) < 0.06 and g.water_level > lvl + Game.WATER_SURGE * 0.9
+		and Vector2(g.world.pours[1].position.x - wp.x, g.world.pours[1].position.z - wp.z).length() < 0.3,
+		"wrong valve cranked shut: -5 s, water surges, a second pour")
+	ok(g.hud.dialog_lbl.text.ends_with(Bot.VENT_WRONG), "wrong valve partner line")
+	g.in_e = false
+	g.van_request("main", vm)
+	# solo flow: the agent reads the pouring serial (key), the bot works the manifold and tells him the bleed tap
+	t = g.time_left
+	key(KEY_0 + leak)
+	ok(g.door.leak_serial() in g.caption, "solo: number key reads that vent's serial out")
+	adv(2.0)
+	ok(g.sel == g.door.leak_serial() and not g.main_open[vm] and g.door.partner_view["vents"]["bleed"][vo] in g.hud.dialog_lbl.text,
+		"bot selects it, shuts its main, names the bleed tap")
+	adv(10.5)
+	ok(g.vent_shut and g.state == S.ELEVATOR and g.main_open == [true, true, true], "bot cranks the seized valve shut: mains reopen, on to the lift")
 	ok(g.hud.dialog_lbl.text == Bot.VENT_RIGHT, "right vent partner line")
 	adv(6.0)
 	ok(g.world.water.position.y < 0.2 and not g.world.sprinklers[0].visible and not g.world.pours[0].visible, "sprinklers + pouring stop, water drops")
 
 	print("--- 3. elevator + crowbar")
-	ok(g.bot.lift_call() in g.lines_log and DoorData.note_text(g.door.partner_view) in g.bot.lift_call(), "elevator partner line said (with the van's sticky note)")
+	ok(g.bot.lift_call() in g.lines_log, "elevator partner line said")
 	g.press_interact()
 	ok(not g.side_open, "E far from the side door does nothing")
 	adv(10.0)
@@ -147,31 +174,34 @@ func run(boot: Node) -> void:
 	g.player.position = World.POS_SIDE_DOOR + Vector3(0, 0, 1)
 	adv(0.1)
 	key(KEY_E)
-	ok(g.hud.prompt_lbl.text.begins_with("Side door locked") and not g.side_open, "V6: side door locked until the van cracks the lift code")
-	# a wrong code from the van side: host rejects, resets, -5 s on the shared clock
-	var right_code: Array = g.door.code()
-	t = g.time_left
-	ok(g.van_request("digit", (right_code[0] % 9) + 1), "van keys digits (accepted as input)")
-	ok(not g.van_request("digit", right_code[1]) and g.code_in.is_empty() and not g.code_ok and near(g.time_left, t - 5.0),
-		"wrong 2-digit code: host rejects it, keypad resets, -5 s")
-	ok(not g.van_request("bogus", 1) and not g.van_request("digit", 42), "host ignores invalid requests")
-	# the code needs BOTH sides: floor sign + breakers (agent, inside) + which tag to count (van)
-	ok(g.door.agent_view["lift"].has("floor") and not g.door.partner_view["lift"].has("floor")
-		and g.door.partner_view["lift"].has("count") and g.door.partner_view["lift"].size() == 1
-		and not g.door.partner_view["lift"].has("breakers") and g.door.agent_view["lift"]["breakers"].size() == 8,
-		"floor + 8 breakers only inside, the tag to count only on the van")
-	g.player.position = World.POS_FLOOR_SIGN
-	adv(0.1)
-	ok(g.hud.prompt_lbl.text == "E — Read the floor sign", "floor sign prompt")
-	g.press_interact()
-	ok(str(g.door.agent_view["lift"]["floor"]) in g.caption, "agent reads the floor sign")
+	ok(g.hud.prompt_lbl.text.begins_with("Side door locked") and not g.side_open, "side door locked until LIFT power is on")
+	var lv: Dictionary = g.door.partner_view["lift"]
+	ok(lv["bus"].size() == 8 and lv["jumpers"].size() == 2 and not lv.has("lamps")
+		and g.door.agent_view["lift"]["lamps"].size() == 8 and not g.door.agent_view["lift"].has("bus"),
+		"lamps only inside; bus wiring + jumpers only on the van")
+	ok(not g.flip_breaker(1), "can't flip breakers away from the panel")
+	ok(not g.van_request("bogus", 1) and not g.van_request("digit", 4), "host ignores invalid requests")
 	g.player.position = World.POS_BREAKERS
 	adv(0.1)
-	ok(g.hud.prompt_lbl.text == "E — Read the breaker panel", "breaker panel prompt")
-	g.press_interact()
-	ok(g.caption.begins_with("[BREAKERS]") and g.caption.count("ON") + g.caption.count("off") == 8, "agent reads all 8 breakers")
-	adv(2.5)
-	ok(g.code_ok and g.wrong_codes == 1 and g.hud.dialog_lbl.text == Bot.CODE_IN, "solo bot keys the right code through van requests -> accepted")
+	ok(g.hud.prompt_lbl.text.begins_with("1–8 — flip a breaker"), "breaker panel prompt")
+	ok(g.hud.dialog_lbl.text.begins_with("Got your lamps"), "solo bot plans the flips from the lamps + its wiring")
+	# trips: LIFT and PUMP both over half ON. First trip is a free practice, then -5 s; both reset the panel
+	var dealt: Array = g.door.agent_view["lift"]["lamps"].duplicate()
+	var free: int = lv["jumpers"][0][1]     # a jumper target: flipping it moves only itself
+	for rep in 2:
+		var all_on: Array = []
+		for i in 8:
+			all_on.append(i != free)
+		g.door.agent_view["lift"]["lamps"] = all_on
+		t = g.time_left
+		g.flip_breaker(free + 1)
+	ok(g.trips == 1 and near(g.time_left, t - 5.0) and g.door.agent_view["lift"]["lamps"] == dealt and "MASTER TRIPS" in g.caption,
+		"master trip: panel resets to the dealt lamps, -5 s (first one was practice)")
+	ok(g.snapshot()["meters"]["L"][1] == lv["bus"].count("L") and not g.snapshot().has("lamps"), "van gets bus meters, never the lamps")
+	for i in Bot.plan(g.door.partner_view, g.door.agent_view["lift"]["lamps"]):
+		key(KEY_1 + i)
+	ok(g.code_ok and g.hud.dialog_lbl.text == Bot.CODE_IN and g.trips == 1, "agent flips the bot's plan: LIFT on, PUMP off, no trip -> unlocked")
+	adv(2.5)     # walking over to the side door while the bot brings the brake up
 	g.player.position = World.POS_SIDE_DOOR + Vector3(0, 0, 1)
 	adv(0.1)
 	ok(g.hud.prompt_lbl.text == "E — Open side door", "side door prompt")
@@ -351,7 +381,7 @@ func run(boot: Node) -> void:
 	ok(not g.door.agent_view.has("sequence") and not g.door.partner_view.has("plates")
 		and not g.door.agent_view.has("piece_key") and not g.door.partner_view.has("tray")
 		and not g.door.partner_view["vents"].has("serials")
-		and not g.door.partner_view["lift"].has("breakers") and not g.door.agent_view["lift"].has("count")
+		and not g.door.partner_view["lift"].has("breakers") and not g.door.agent_view["lift"].has("bus") and not g.door.partner_view["lift"].has("lamps")
 		and not g.door.partner_view.has("holes") and not g.door.partner_view.has("rot"), "agent/partner data kept split (all beats)")
 	adv(0.1)
 	var first: String = g.hud.dialog_lbl.text

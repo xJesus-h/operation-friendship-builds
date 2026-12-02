@@ -9,6 +9,7 @@ extends Node
 const Game := preload("res://scripts/game.gd")
 const World := preload("res://scripts/world.gd")
 const DoorData := preload("res://scripts/door_data.gd")
+const Bot := preload("res://scripts/partner_bot.gd")
 const Net := preload("res://scripts/net.gd")
 const VanGame := preload("res://scripts/van_game.gd")
 const VanUI := preload("res://scripts/van_ui.gd")
@@ -107,7 +108,7 @@ func run(_boot: Node) -> void:
 	ok(not v.view.has("plates") and not v.view.has("tray") and not v.view.has("holes") and not v.view["vents"].has("serials")
 		and not v.view["lift"].has("floor") and not v.view["lift"].has("breakers") and not got["snap"].has("plates"),
 		"no agent_view data crossed the wire")
-	ok(ui.vent_rows.size() == 12 and ui.door_syms.size() == 6 and ui.cells.size() == 12, "van UI built from the received data")
+	ok(ui.valve_btns.size() == 9 and ui.door_syms.size() == 6 and ui.cells.size() == 12, "van UI built from the received data")
 	# live CCTV: real cameras in the host's world -> JPEG frames over ENet channel 2 -> van screen
 	var cc := preload("res://scripts/cctv.gd").new()
 	g.add_child(cc)
@@ -126,10 +127,11 @@ func run(_boot: Node) -> void:
 
 	print("--- 3. requests: the host validates")
 	var n0: int = hl.requests
-	v.digit(4)
+	v.crank(true)
 	v.hold(true)
 	ok(await until(func(): return hl.requests == n0 + 2), "van requests reach the host")
-	ok(g.code_in.is_empty() and g.lift_p == 0.0, "keypad/brake requests outside the lift beat change nothing")
+	ok(not g.crank_hold and g.lift_p == 0.0, "crank/brake requests outside their beats change nothing")
+	v.crank(false)
 	v.hold(false)
 	v.ping()
 	ok(await until(func(): return v.snap.get("van_pings", 0) == Game.PING_MAX - 1), "van PING: host accepts it, van sees pings left = %d" % (Game.PING_MAX - 1))
@@ -144,37 +146,52 @@ func run(_boot: Node) -> void:
 	await adv(3.1)
 	g.in_e = false
 	ok(g.state == S.VENTS and await until(func(): return v.st() == "VENTS"), "agent lifts the pipe; van sees VENTS")
-	# VENTS: van has the telemetry, agent has the serials
-	var van_says: Array = DoorData.burst_serials(v.view)                 # "burst signature on X or Y"
-	var serials: Array = g.door.agent_view["vents"]["serials"]
-	var mine := 0
-	for i in serials.size():
-		if serials[i] in van_says:
-			mine = i + 1
-	var wrong_n: int = 1 if mine != 1 else 2
+	# VENTS: agent sees the pouring pipe, van has the manifold; the van works it over ENet
+	var leak: int = g.vent_correct
+	var m: int = DoorData.main_of(leak - 1)
+	var o: int = Game.overflow_of(m)
+	var bi: int = g.door.agent_view["vents"]["serials"].find(v.view["vents"]["bleed"][o])
+	var bp: Vector3 = g.world.vent_info[bi]["pos"]
+	var w1: int = m * 3 + 1 if m * 3 + 1 != leak else m * 3 + 2
+	v.select(g.door.serial_of(w1))
+	v.main(m)
+	ok(await until(func(): return not g.main_open[m] and g.sel == g.door.serial_of(w1)) and await until(func(): return v.snap.get("mains", [])[m] == false),
+		"van selects a valve and shuts its main over ENet; van sees it")
+	g.player.position = Vector3(bp.x, 0, bp.z)
+	g.in_e = true                                   # agent bleeds the overflow main the van named
+	v.crank(true)
 	var t0: float = g.time_left
-	g.press_vent(wrong_n)
-	await adv(0.05)
-	ok(await until(func(): return v.snap.get("wrong_vents", 0) == 1) and absf(v.time_left() - (t0 - 5.05)) < 0.06, "wrong vent: -5 s on the shared clock, van sees it")
-	g.press_vent(mine)
-	await adv(0.05)
-	ok(g.vent_shut and await until(func(): return v.st() == "ELEVATOR" and v.snap.get("vent_shut", false)), "agent shuts the vent the van identified -> lift beat on both screens")
-	# ELEVATOR: agent reads floor + breakers, van has the note and keys the code over the network
-	var agent_says_floor: int = g.door.agent_view["lift"]["floor"]
-	var agent_says_brk: Array = g.door.agent_view["lift"]["breakers"]
-	var code: Array = DoorData.code_from(v.view, agent_says_floor, agent_says_brk)
-	t0 = g.time_left
-	v.digit(code[0])
-	v.digit(code[1])
-	v.digit((code[2] % 9) + 1)
-	ok(await until(func(): return g.wrong_codes == 1), "van's wrong code reaches the host")
-	await adv(0.05)
-	ok(not g.code_ok and absf(g.time_left - (t0 - 5.05)) < 0.06 and await until(synced), "host rejects it: -5 s, van's clock shows the same")
-	for dg in code:
-		v.digit(dg)
-	ok(await until(func(): return g.code_ok), "van keys the right code over ENet -> host accepts")
+	await adv(10.1)
+	ok(g.vent_bursts == 1 and await until(func(): return v.snap.get("vent_bursts", 0) == 1), "wrong valve cranked shut: pipe floods, van sees it")
+	ok(g.bleeding == o and v.snap.get("bleeding", -1) == o and g.pressure[o] < 0.5, "agent's bleed keeps the overflow main out of the red; van sees it")
+	v.crank(false)
+	v.select(g.door.leak_serial())
+	await until(func(): return g.sel == g.door.leak_serial())
+	v.crank(true)
+	await adv(10.1)
+	ok(g.vent_shut and await until(func(): return v.st() == "ELEVATOR" and v.snap.get("vent_shut", false)), "van cranks the pouring pipe's valve -> lift beat on both screens")
+	v.crank(false)
+	g.in_e = false
+	# ELEVATOR: agent flips breakers (sees lamps), van has the wiring and sees only meters
+	g.player.position = World.POS_BREAKERS
 	await adv(0.1)
-	ok(v.snap.get("code_ok", false), "van sees CODE ACCEPTED")
+	ok(await until(func(): return v.snap.get("meters", {}).has("L")) and not v.snap.has("lamps"), "van sees bus meters, never the lamps")
+	Game.practiced["trip"] = true
+	var free: int = v.view["lift"]["jumpers"][0][1]
+	var all_on: Array = []
+	for i in 8:
+		all_on.append(i != free)
+	g.door.agent_view["lift"]["lamps"] = all_on
+	t0 = g.time_left
+	g.flip_breaker(free + 1)
+	await adv(0.05)
+	ok(g.trips == 1 and await until(func(): return v.snap.get("trips", 0) == 1) and absf(g.time_left - (t0 - 5.05)) < 0.06 and await until(synced),
+		"master trip: -5 s on both clocks, panel reset")
+	for i in Bot.plan(v.view, g.door.agent_view["lift"]["lamps"]):   # what the van tells him after hearing the lamps
+		g.flip_breaker(i + 1)
+	ok(await until(func(): return g.code_ok), "agent flips the van's plan -> LIFT power on")
+	await adv(0.1)
+	ok(v.snap.get("code_ok", false), "van sees LIFT POWER ON")
 	g.player.position = World.POS_SIDE_DOOR + Vector3(0, 0, 1)
 	await adv(0.05)
 	g.press_interact()

@@ -769,14 +769,24 @@ func floor_sign(n: int) -> void:
 	label("SUBLEVEL", Vector3(0, 0.12, 0.02), 0.0, Color(0.9, 0.9, 0.85), 30, plate)
 	label(str(n), Vector3(0, -0.1, 0.02), 0.0, Color(1, 0.85, 0.2), 64, plate)
 
-## Lift breaker panel on the corridor wall: 12 breakers, each tagged L / P / F, lamp lit = ON.
-func breaker_panel(breakers: Array) -> void:
+## Lift breaker panel on the corridor wall: 8 numbered breakers, lamp lit = ON. No bus tags: only the van has
+## the wiring. set_lamps() relights them after every flip.
+var lamp_meshes: Array = []
+func breaker_panel(lamps: Array) -> void:
 	var pan := box(Vector3(11.4, 1.45, -1.97), Vector3(1.3, 0.8, 0.06), Color(0.5, 0.52, 0.5), true)
 	label("BREAKERS", Vector3(0, 0.33, 0.04), 0.0, Color.BLACK, 24, pan)
-	for i in breakers.size():
-		var b: Dictionary = breakers[i]
+	for i in lamps.size():
 		@warning_ignore("integer_division")
-		var lp := Vector3(-0.5 + (i % 6) * 0.2, 0.12 - (i / 6) * 0.3, 0.04)
-		box(lp, Vector3(0.07, 0.1, 0.03), Color(0.15, 0.15, 0.16), false, 0.0, pan)
-		box(lp + Vector3(0, 0.08, 0.01), Vector3(0.04, 0.03, 0.02), Color(0.3, 1, 0.4) if b["on"] else Color(0.12, 0.14, 0.12), false, 2.0 if b["on"] else 0.0, pan)
-		label("%d%s" % [b["num"], b["tag"]], lp + Vector3(0, -0.1, 0.01), 0.0, Color.BLACK, 18, pan)
+		var lp := Vector3(-0.45 + (i % 4) * 0.3, 0.12 - (i / 4) * 0.3, 0.04)
+		box(lp, Vector3(0.09, 0.12, 0.03), Color(0.15, 0.15, 0.16), false, 0.0, pan)
+		lamp_meshes.append(box(lp + Vector3(0, 0.1, 0.01), Vector3(0.05, 0.035, 0.02), Color.WHITE, false, 0.0, pan))
+		label(str(i + 1), lp + Vector3(0, -0.11, 0.01), 0.0, Color.BLACK, 20, pan)
+	set_lamps(lamps)
+
+func set_lamps(lamps: Array) -> void:
+	for i in lamp_meshes.size():
+		var m: StandardMaterial3D = lamp_meshes[i].material_override
+		m.albedo_color = Color(0.3, 1, 0.4) if lamps[i] else Color(0.12, 0.14, 0.12)
+		m.emission_enabled = lamps[i]
+		m.emission = Color(0.3, 1, 0.4)
+		m.emission_energy_multiplier = 2.0

@@ -12,6 +12,7 @@ var send: Callable               # func(kind: String, arg)
 var host: Node = null            # solo VAN mode only: the local host game (snapshot pulled each frame)
 var solo := false                # solo VAN: CALL buttons stand in for the van's voice to the scripted agent
 var holding := false
+var cranking := false
 var sent: Array = []             # every request sent (tests / debugging)
 
 func setup(partner_view: Dictionary, first_snap: Dictionary, send_fn: Callable, local_host: Node = null) -> void:
@@ -40,9 +41,6 @@ func request(kind: String, arg = null) -> void:
 	if send.is_valid():
 		send.call(kind, arg)
 
-func digit(d: int) -> void:
-	request("digit", d)
-
 func hold(on: bool) -> void:
 	if on == holding:
 		return
@@ -52,9 +50,18 @@ func hold(on: bool) -> void:
 func ping() -> void:
 	request("ping")
 
-## The serial the agent read out, typed on the VENTS keypad. The host judges it.
-func valve(serial: String) -> void:
-	request("valve", serial)
+## VENTS: pick the valve the agent read out, toggle a main, hold the crank. The host judges it all.
+func select(serial: String) -> void:
+	request("select", serial)
+
+func main(m: int) -> void:
+	request("main", m)
+
+func crank(on: bool) -> void:
+	if on == cranking:
+		return
+	cranking = on
+	request("crank", on)
 
 ## Solo VAN only (the scripted agent can't hear you): these clicks are your voice.
 func call_plate(id: String) -> void:
@@ -66,12 +73,12 @@ func call_slot(slot: int) -> void:
 func objective() -> String:
 	match st():
 		"INTRO", "CUTSCENE", "PIPE":
-			return "AGENT IS PINNED — get ready: VENTS keypad"
+			return "AGENT IS PINNED — get ready: VENTS manifold"
 		"VENTS":
-			return "CLOSE THE POURING PIPE (VENTS) — the agent reads you its serial, you type it"
+			return "VALVE MANIFOLD (VENTS) — agent reads the pouring serial; shut its main, he bleeds, you crank"
 		"ELEVATOR":
 			if not snap.get("code_ok", false):
-				return "CRACK THE 2-DIGIT LIFT CODE (HACK) — floor sign + counted breakers"
+				return "WIRING (HACK) — he calls the lamps, you plan the flips: LIFT full, PUMP empty"
 			return "HOLD THE LIFT BRAKE IN THE GREEN (HACK) while the agent crawls to the crowbar"
 		"DOOR_WALK":
 			return "AGENT HEADING FOR THE DOOR — open the DOOR screen"
