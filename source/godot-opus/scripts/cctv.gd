@@ -15,11 +15,15 @@ const SHOTS := [
 ]
 const W := 384
 const H := 216
-const FRAMES_PER_SEC := 12.0     # round-robin over 4 cameras = 3 fps per camera
+const FRAMES_PER_SEC := 12.0     # round-robin over 4 cameras = 3 fps per camera (LAN)
 const QUALITY := 0.6
+const ONLINE_FPS := 8.0          # over the internet relay: 2 fps per camera, smaller JPEGs
+const ONLINE_QUALITY := 0.5
 const AVATAR_LAYER := 2          # visual layer bit for the agent's body (not drawn by his own camera)
 
 var game: Node
+var fps := FRAMES_PER_SEC
+var quality := QUALITY
 var sink: Callable               # func(cam_index: int, jpg: PackedByteArray)
 var vps: Array[SubViewport] = []
 var avatar: Node3D
@@ -30,8 +34,12 @@ var pending := -1
 var frames := 0
 var _last_pos := Vector3.ZERO
 
-func setup(g: Node, out: Callable) -> void:
+## `online`: the frames go over the internet relay, so send fewer and smaller ones.
+func setup(g: Node, out: Callable, online := false) -> void:
 	game = g
+	if online:
+		fps = ONLINE_FPS
+		quality = ONLINE_QUALITY
 	sink = out
 	var w3d: World3D = g.get_viewport().find_world_3d()
 	for i in SHOTS.size():
@@ -77,7 +85,7 @@ func _process(delta: float) -> void:
 		_send(pending)
 		pending = -1
 	t += delta
-	if t >= 1.0 / FRAMES_PER_SEC:
+	if t >= 1.0 / fps:
 		t = 0.0
 		pending = next
 		vps[next].render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -89,7 +97,7 @@ func _send(i: int) -> void:
 		# headless (tests / dedicated host without a GPU): a tiny frame keeps the pipe honest
 		img = Image.create(8, 8, false, Image.FORMAT_RGB8)
 		img.fill(Color(0.1, 0.2 + 0.1 * i, 0.2))
-	var jpg := img.save_jpg_to_buffer(QUALITY)
+	var jpg := img.save_jpg_to_buffer(quality)
 	frames += 1
 	if sink.is_valid():
 		sink.call(i, jpg)
