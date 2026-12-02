@@ -9,12 +9,12 @@ const DoorData := preload("res://scripts/door_data.gd")
 
 const WAKE := "Hey — HEY! Open your eyes! Can you hear me? You're pinned and the water's coming in FAST. Do NOT pass out on me!"
 const WATER_PINNED := "It's at your chin — LIFT that pipe! Hold it, push, NOW!"
-const PIPE := "You're out — good, GOOD. Nine vents over you, all steaming, one of them's the burst main. Pulling the telemetry!"
-const VENT_CALL := "Burst signature on line %s — and on %s. One of those is in ANOTHER room. Read the serials on your vents — shut the one that matches!"
+const PIPE := "You're out — good, GOOD. Nine vents over you, one of them is pouring. Read me its serial and I'll close the valve!"
+const VENT_CALL := "Which pipe is pouring? Read me the serial — press 1-9 on that vent's number."
 const WATER_STANDING := "It's up to your chest! Find that serial — GO!"
-const VENT_WRONG := "No! Wrong vent — pressure spike, it's still coming! Check the serial again!"
+const VENT_WRONG := "That wasn't it — I opened the wrong valve, another pipe's blown! Read it again, slower!"
 const VENT_RIGHT := "THAT'S it — water's stopping! Don't celebrate. Corridor. MOVE."
-const ELEVATOR := "Elevator's dropping! I can override it but I need a 3-digit code. My note: %s. Read me the floor sign by the lift and the breaker panel by the side door!"
+const ELEVATOR := "Elevator's dropping! I can override it but I need a 2-digit code. My note: %s. Read me the floor sign by the lift and the breaker panel by the side door!"
 const CODE_IN := "Code's in — side door's unlocked. I'm on the lift brake: move while it's HELD, freeze when it slips!"
 const CODE_BAD := "Keypad says no — I'll re-check your numbers…"
 const CRAWL := "Down — get down, there's a duct. Crawl it, slow."
@@ -40,12 +40,18 @@ var heard := {}               # what the agent has read out: floor, breakers
 var typing: Array = []
 var type_t := 0.0
 var holding := false
+var valve := ""                # serial the agent read out, waiting to be keyed in
+var valve_t := 0.0
 
 func _init(partner_view: Dictionary) -> void:
 	view = partner_view
 
 ## The agent read something out (solo: pressing E on the sign/panel stands in for the agent's voice).
 func hear(kind: String, value) -> void:
+	if kind == "serial":
+		valve = str(value)
+		valve_t = 0.0
+		return
 	heard[kind] = value
 	if heard.has("floor") and heard.has("breakers") and typing.is_empty():
 		typing = DoorData.code_from(view, heard["floor"], heard["breakers"])
@@ -58,6 +64,12 @@ func tick(g, d: float) -> void:
 		if type_t >= DIGIT_GAP:
 			type_t = 0.0
 			g.van_request("digit", typing.pop_front())
+	if valve != "":
+		valve_t += d
+		if valve_t >= DIGIT_GAP * 3:
+			var s := valve
+			valve = ""
+			g.van_request("valve", s)
 	if g.code_ok and not g.jammed and g.state == g.S.ELEVATOR:
 		var want: bool = g.lift_p < HOLD_ON or (holding and g.lift_p < HOLD_OFF)
 		if want != holding:
@@ -88,10 +100,8 @@ func door_call(step: int) -> String:
 func describe_glyph(glyph: String) -> String:
 	return MOSAIC_ASK % [DoorData.GLYPHS[glyph].capitalize(), DoorData.slot_text(view["piece_key"][glyph])]
 
-## Both serials with the burst signature, read off the telemetry.
 func vent_call() -> String:
-	var s: Array = DoorData.burst_serials(view)
-	return VENT_CALL % [s[0], s[1]]
+	return VENT_CALL
 
 func confirm_mosaic(glyph: String, ok: bool) -> String:
 	return MOSAIC_YES if ok else MOSAIC_NO % [DoorData.GLYPHS[glyph].capitalize(), DoorData.slot_text(view["piece_key"][glyph])]

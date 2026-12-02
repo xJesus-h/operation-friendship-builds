@@ -18,8 +18,6 @@ const C_ORANGE := Color(0.9, 0.5, 0.18)
 const C_KHAKI := Color(0.72, 0.68, 0.52)
 const C_GREEN := Color(0.35, 0.78, 0.4)
 const C_RED := Color(0.85, 0.25, 0.18)
-const TREND_P := ["▼ falling", "▶ steady", "▲ rising"]
-const TREND_S := ["▼ clearing", "▶ steady", "▲ RISING"]
 
 var vg: VanGame
 var boot: Node
@@ -34,8 +32,9 @@ var cam_views: Array = []
 var cam_t := 0.0
 var cam_live := true
 # per-screen widgets
-var vent_rows: Array = []        # one Label row per telemetry line
-var vent_calls := {}             # serial -> CALL button (solo only)
+var vent_code: Array = ["_", "_", "_"]   # typed serial, "_" = not set
+var vent_lbl: Label
+var vent_close: Button
 var vent_status: Label
 var note_lbl: Label
 var code_lbl: Label
@@ -253,45 +252,47 @@ func _tick_cams(delta: float) -> void:
 		lb.text = ("● REC  LIVE" if fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.6 else "   REC  LIVE") if live else "NO SIGNAL"
 		lb.add_theme_color_override("font_color", C_RED if not live else Color(1, 0.3, 0.25))
 
-## VENTS: telemetry by SERIAL only (12 lines, some in other rooms). Burst = pressure FALLING + steam RISING.
+## VENTS: a keypad. The agent reads out the pouring pipe's serial; the van types it and closes that valve.
 func _build_vents(page: VBoxContainer) -> void:
-	page.add_child(_lbl("LINE TELEMETRY — lines are listed by SERIAL only, and some are in other rooms. A burst line shows pressure FALLING and steam RISING. The agent can read the serial stencilled on each of his 9 vents; he shuts the vent (keys 1-9). Wrong vent: water surges, -0:05.", 16))
-	var grid := GridContainer.new()
-	grid.columns = 4 if vg.solo else 3
-	grid.add_theme_constant_override("h_separation", 34)
-	grid.add_theme_constant_override("v_separation", 2)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	page.add_child(scroll)
-	scroll.add_child(grid)
-	var heads := ["SERIAL", "PRESSURE", "STEAM"]
-	if vg.solo:
-		heads.append("")
-	for h in heads:
-		grid.add_child(_lbl(h, 16, C_TEAL.lightened(0.4)))
-	for r in vg.view["vents"]["rows"]:
-		grid.add_child(_lbl(r["serial"], 18, Color.WHITE))
-		grid.add_child(_lbl("%d kPa %s" % [r["kpa"], TREND_P[r["p_trend"] + 1]], 16, C_ORANGE if r["p_trend"] < 0 else C_KHAKI))
-		grid.add_child(_lbl("%d %% %s" % [r["steam"], TREND_S[r["s_trend"] + 1]], 16, C_ORANGE if r["s_trend"] > 0 else C_KHAKI))
-		vent_rows.append(r["serial"])
-		if vg.solo:
-			var b := _btn("CALL", vg.call_vent.bind(r["serial"]), 14)
-			grid.add_child(b)
-			vent_calls[r["serial"]] = b
+	page.add_child(_lbl("The agent can see which pipe is pouring. He reads you its serial; type it and CLOSE. Another pipe's serial bursts that pipe too.", 16))
+	vent_lbl = _lbl("_ _ - _", 40, Color.WHITE)
+	page.add_child(vent_lbl)
+	var chars: Array = vg.view["vents"]["chars"]
+	for pos in 3:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		page.add_child(row)
+		for c: String in chars[pos]:
+			var b := _btn(c, _vent_key.bind(pos, c), 24)
+			b.custom_minimum_size = Vector2(60, 50)
+			row.add_child(b)
+	var act := HBoxContainer.new()
+	act.add_theme_constant_override("separation", 6)
+	page.add_child(act)
+	act.add_child(_btn("CLEAR", _vent_clear, 20))
+	vent_close = _btn("CLOSE VALVE", _vent_send, 20)
+	act.add_child(vent_close)
 	vent_status = _lbl("", 18, C_ORANGE)
 	page.add_child(vent_status)
-	if vg.solo:
-		page.add_child(_lbl("SOLO: the scripted agent reads his serials on the RADIO. CALL = tell him which line to shut.", 15, C_TEAL.lightened(0.4)))
 
-## HACK: the sticky note, the keypad (3 digits, checked as a whole), then the lift brake.
+func _vent_key(pos: int, c: String) -> void:
+	vent_code[pos] = c
+
+func _vent_clear() -> void:
+	vent_code = ["_", "_", "_"]
+
+func _vent_send() -> void:
+	vg.valve("%s%s-%s" % vent_code)
+	_vent_clear()
+
+## HACK: the sticky note, the keypad (2 digits, checked as a whole), then the lift brake.
 func _build_hack(page: VBoxContainer) -> void:
 	var note := _panel()
 	note.add_theme_stylebox_override("panel", _box(Color(0.95, 0.85, 0.35), 3))
 	page.add_child(note)
 	note_lbl = _lbl(DoorData.note_text(vg.view) + "\n(tags on the breaker panel: L = LIFT · P = PUMP · F = FAN — the agent can see the panel, you can't)", 20, Color.BLACK)
 	note.add_child(note_lbl)
-	code_lbl = _lbl("_ _ _", 40, Color.WHITE)
+	code_lbl = _lbl("_ _", 40, Color.WHITE)
 	page.add_child(code_lbl)
 	var pad := GridContainer.new()
 	pad.columns = 10
@@ -431,14 +432,14 @@ func refresh() -> void:
 		Audio.play("ping", 0.0, "UI", 0.0)
 	ping_lbl.text = "◉ AGENT PING" if ping_t > 0.0 else ""
 	# vents
-	vent_status.text = "LINE SEALED — water stopping." if sn.get("vent_shut", false) else \
-		("Wrong vents shut: %d" % sn.get("wrong_vents", 0) if sn.get("wrong_vents", 0) > 0 else "")
-	for s in vent_calls:
-		vent_calls[s].disabled = st != "VENTS"
+	vent_lbl.text = "%s %s - %s" % vent_code
+	vent_close.disabled = st != "VENTS" or "_" in vent_code
+	vent_status.text = "VALVE SHUT — water stopping." if sn.get("vent_shut", false) else \
+		("Wrong valves: %d · other pipes burst: %d" % [sn.get("wrong_vents", 0), sn.get("vent_bursts", 0)] if sn.get("wrong_vents", 0) + sn.get("vent_bursts", 0) > 0 else "")
 	# hack
 	var typed: Array = sn.get("code_in", [])
 	var e := ""
-	for i in 3:
+	for i in DoorData.CODE_LEN:
 		e += (str(typed[i]) if i < typed.size() else "_") + " "
 	code_lbl.text = "ACCEPTED" if sn.get("code_ok", false) else e
 	var lp: float = sn.get("lift_p", 0.0)

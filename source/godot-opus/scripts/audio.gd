@@ -17,9 +17,13 @@ const CUES := [
 	["CLIP THE PIPE", "clunk"], ["ALARM", "click"], ["LINK LOST", "radio_crackle"],
 ]
 const POOL := 10
+const POOL_3D := 3
+const ELEV_POS := Vector3(18.0, 1.6, 2.9)   # in the shaft, behind the wall behind the elevator doors
+const ELEV_SOUNDS := ["shriek", "groan", "ding", "banging"]
 
 var streams := {}
 var players: Array[AudioStreamPlayer] = []
+var players_3d: Array[AudioStreamPlayer3D] = []
 var loops := {}            # name -> AudioStreamPlayer
 var muted := false
 var last := ""             # last one-shot played (tests)
@@ -38,6 +42,18 @@ func _ready() -> void:
 		p.bus = "SFX"
 		add_child(p)
 		players.append(p)
+	for i in POOL_3D:
+		var p3 := AudioStreamPlayer3D.new()
+		p3.bus = "SFX"
+		p3.unit_size = 6.0
+		p3.max_db = 3.0
+		# muffled: reads as coming through a wall
+		p3.attenuation_filter_cutoff_hz = 2500.0
+		p3.attenuation_filter_db = -18.0
+		p3.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+		add_child(p3)
+		p3.position = ELEV_POS
+		players_3d.append(p3)
 
 func _stream(n: String) -> AudioStream:
 	if not streams.has(n):
@@ -66,6 +82,26 @@ func play(n: String, db := 0.0, bus := "SFX", pitch_var := 0.05) -> void:
 		p = players[played % POOL]
 	p.stream = s
 	p.bus = bus
+	p.volume_db = db
+	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
+	p.play()
+
+## Positional one-shot (3D pool).
+func play_at(n: String, pos: Vector3, db := 0.0, pitch_var := 0.05) -> void:
+	var s := _stream(n)
+	if s == null:
+		return
+	last = n
+	played += 1
+	var p: AudioStreamPlayer3D = null
+	for q in players_3d:
+		if not q.playing:
+			p = q
+			break
+	if p == null:
+		p = players_3d[played % POOL_3D]
+	p.position = pos   # parent is a plain Node, so local == global
+	p.stream = s
 	p.volume_db = db
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.play()
@@ -99,7 +135,10 @@ func cue(text: String) -> void:
 	var up := text.to_upper()
 	for c in CUES:
 		if up.contains(c[0]):
-			play(c[1])
+			if c[1] in ELEV_SOUNDS:
+				play_at(c[1], ELEV_POS)
+			else:
+				play(c[1])
 			return
 
 func set_muted(m: bool) -> void:

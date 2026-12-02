@@ -97,46 +97,43 @@ func run(boot: Node) -> void:
 	for vi in g.world.vent_info:
 		ids[str(vi["colour"]) + "/" + str(vi["shape"])] = true
 	ok(g.world.vent_info.size() == 9 and ids.size() == 9, "9 vents, each a unique colour + shape pair (and number 1-9)")
-	# V6 water split: agent sees serials (physical), van sees telemetry by serial only (data)
+	# water split: agent sees which pipe pours + its serial; the van only has the keypad
 	var bp: Vector3 = g.world.vent_info[g.vent_correct - 1]["pos"]
-	ok(g.vent_correct >= 1 and g.vent_correct <= 9 and g.world.steam.size() == 18
-		and Vector2(g.world.pours[0].position.x - bp.x, g.world.pours[0].position.z - bp.z).length() > 0.3,
-		"V6: burst vent hidden — steam on all 9 vents, water falls from the main, not from the burst vent")
+	ok(g.vent_correct >= 1 and g.vent_correct <= 9
+		and Vector2(g.world.pours[0].position.x - bp.x, g.world.pours[0].position.z - bp.z).length() < 0.3,
+		"water pours from the leaking vent")
 	var serials: Array = g.door.agent_view["vents"]["serials"]
 	var su0 := {}
 	for sr in serials:
 		su0[sr] = true
-	ok(serials.size() == 9 and su0.size() == 9, "V6: 9 different serials stencilled on the vents")
-	var rows: Array = g.door.partner_view["vents"]["rows"]
-	var by_serial_only := true
-	for r in rows:
-		if r.has("n") or r.has("num") or r.has("vent"):
-			by_serial_only = false
-	var cands: Array = DoorData.burst_serials(g.door.partner_view)
-	ok(rows.size() == 12 and by_serial_only and cands.size() == 2, "V6: van telemetry = 12 lines by serial only; 2 burst signatures (one is another room)")
-	ok(g.door.serial_of(g.vent_correct) in cands and cands.filter(func(c): return c in serials).size() == 1,
-		"V6: exactly one burst serial is on a vent in this room = the burst vent")
-	var twin: String = cands[0] if cands[1] == g.door.serial_of(g.vent_correct) else cands[1]
-	var diff := 0
-	for ci in twin.length():
-		if twin[ci] != g.door.serial_of(g.vent_correct)[ci]:
-			diff += 1
-	ok(diff == 1, "V6: the other-room burst serial is one lookalike character away (%s vs %s)" % [twin, g.door.serial_of(g.vent_correct)])
+	ok(serials.size() == 9 and su0.size() == 9, "9 different serials stencilled on the vents")
+	ok(not g.door.partner_view["vents"].has("serials") and not g.door.partner_view["vents"].has("leak")
+		and g.door.agent_view["vents"].has("leak"), "only the agent knows the serials and which pipe leaks")
 	adv(4.5)
-	ok(g.hud.dialog_lbl.text == g.bot.vent_call() and cands[0] in g.hud.dialog_lbl.text and cands[1] in g.hud.dialog_lbl.text,
-		"V6 solo bot calls both burst serials (it can't see the room)")
+	ok(g.hud.dialog_lbl.text == Bot.VENT_CALL, "solo bot asks for the serial of the pouring pipe")
 	var w1: int = 1 if g.vent_correct != 1 else 2
 	var w2: int = 9 if g.vent_correct != 9 else 8
 	var t: float = g.time_left
-	key(KEY_0 + w1)
-	ok(near(g.time_left, t - 5.0) and g.state == S.VENTS and g.puff > 0.0, "wrong vent (key): -5 s, smoke puff")
-	ok(g.hud.dialog_lbl.text.ends_with(Bot.VENT_WRONG), "wrong vent partner line")
 	var lvl: float = g.water_level
-	g.press_vent(w2)
-	ok(near(g.time_left, t - 10.0) and g.state == S.VENTS and not g.vent_shut, "second wrong vent: -5 s")
-	ok(g.water_level > lvl + Game.WATER_SURGE * 0.9, "wrong vent: water surges higher")
-	g.press_vent(g.vent_correct)
-	ok(near(g.time_left, t - 10.0 + 30.0) and g.vent_shut and g.state == S.ELEVATOR, "burst vent shut: +30 s, on to elevator")
+	key(KEY_0 + w1)
+	ok(g.door.serial_of(w1) in g.caption and g.state == S.VENTS, "solo: number key reads that vent's serial out")
+	adv(2.5)
+	var wp: Vector3 = g.world.vent_info[w1 - 1]["pos"]
+	# 2.5 s of clock ran while the bot typed
+	ok(absf(g.time_left - (t - 2.5 - 5.0)) < 0.1 and g.vent_bursts == 1 and g.state == S.VENTS,
+		"bot types the serial, wrong pipe bursts: -5 s")
+	ok(g.water_level > lvl + Game.WATER_SURGE * 0.9
+		and Vector2(g.world.pours[1].position.x - wp.x, g.world.pours[1].position.z - wp.z).length() < 0.3,
+		"burst pipe: water surges, second pour under that vent")
+	ok(g.hud.dialog_lbl.text.ends_with(Bot.VENT_WRONG), "wrong vent partner line")
+	t = g.time_left
+	lvl = g.water_level
+	ok(not g.van_request("valve", "ZZ-Z") and near(g.time_left, t - 3.0) and near(g.water_level, lvl) and g.state == S.VENTS,
+		"unknown serial: keypad buzz, -3 s, no surge")
+	g.close_valve(g.door.serial_of(w2))
+	ok(near(g.time_left, t - 8.0) and g.vent_bursts == 2 and g.state == S.VENTS and not g.vent_shut, "second wrong pipe bursts: -5 s")
+	g.close_valve(g.door.leak_serial())
+	ok(near(g.time_left, t - 8.0 + 30.0) and g.vent_shut and g.state == S.ELEVATOR, "leaking vent shut: +30 s, on to elevator")
 	ok(g.hud.dialog_lbl.text == Bot.VENT_RIGHT, "right vent partner line")
 	adv(6.0)
 	ok(g.world.water.position.y < 0.2 and not g.world.sprinklers[0].visible and not g.world.pours[0].visible, "sprinklers + pouring stop, water drops")
@@ -154,13 +151,15 @@ func run(boot: Node) -> void:
 	# a wrong code from the van side: host rejects, resets, -5 s on the shared clock
 	var right_code: Array = g.door.code()
 	t = g.time_left
-	ok(g.van_request("digit", (right_code[0] % 9) + 1) and g.van_request("digit", right_code[1]), "van keys digits (accepted as input)")
-	ok(not g.van_request("digit", right_code[2]) and g.code_in.is_empty() and not g.code_ok and near(g.time_left, t - 5.0),
-		"V6: wrong 3-digit code: host rejects it, keypad resets, -5 s")
+	ok(g.van_request("digit", (right_code[0] % 9) + 1), "van keys digits (accepted as input)")
+	ok(not g.van_request("digit", right_code[1]) and g.code_in.is_empty() and not g.code_ok and near(g.time_left, t - 5.0),
+		"wrong 2-digit code: host rejects it, keypad resets, -5 s")
 	ok(not g.van_request("bogus", 1) and not g.van_request("digit", 42), "host ignores invalid requests")
-	# the code needs BOTH sides: floor sign + breakers (agent, inside) + sticky note (van)
+	# the code needs BOTH sides: floor sign + breakers (agent, inside) + which tag to count (van)
 	ok(g.door.agent_view["lift"].has("floor") and not g.door.partner_view["lift"].has("floor")
-		and g.door.partner_view["lift"].has("note") and not g.door.agent_view["lift"].has("note"), "V6: 2 code digits inside, 1 only on the van")
+		and g.door.partner_view["lift"].has("count") and g.door.partner_view["lift"].size() == 1
+		and not g.door.partner_view["lift"].has("breakers") and g.door.agent_view["lift"]["breakers"].size() == 8,
+		"floor + 8 breakers only inside, the tag to count only on the van")
 	g.player.position = World.POS_FLOOR_SIGN
 	adv(0.1)
 	ok(g.hud.prompt_lbl.text == "E — Read the floor sign", "floor sign prompt")
@@ -170,7 +169,7 @@ func run(boot: Node) -> void:
 	adv(0.1)
 	ok(g.hud.prompt_lbl.text == "E — Read the breaker panel", "breaker panel prompt")
 	g.press_interact()
-	ok(g.caption.begins_with("[BREAKERS]") and g.caption.count("ON") + g.caption.count("off") == 12, "agent reads all 12 breakers")
+	ok(g.caption.begins_with("[BREAKERS]") and g.caption.count("ON") + g.caption.count("off") == 8, "agent reads all 8 breakers")
 	adv(2.5)
 	ok(g.code_ok and g.wrong_codes == 1 and g.hud.dialog_lbl.text == Bot.CODE_IN, "solo bot keys the right code through van requests -> accepted")
 	g.player.position = World.POS_SIDE_DOOR + Vector3(0, 0, 1)
@@ -351,8 +350,8 @@ func run(boot: Node) -> void:
 	ok(rot_ok and rot_spread >= 8, "V6: each plate sits at a random angle on the agent's door")
 	ok(not g.door.agent_view.has("sequence") and not g.door.partner_view.has("plates")
 		and not g.door.agent_view.has("piece_key") and not g.door.partner_view.has("tray")
-		and not g.door.partner_view["vents"].has("serials") and not g.door.agent_view["vents"].has("rows")
-		and not g.door.partner_view["lift"].has("breakers") and not g.door.agent_view["lift"].has("order")
+		and not g.door.partner_view["vents"].has("serials")
+		and not g.door.partner_view["lift"].has("breakers") and not g.door.agent_view["lift"].has("count")
 		and not g.door.partner_view.has("holes") and not g.door.partner_view.has("rot"), "agent/partner data kept split (all beats)")
 	adv(0.1)
 	var first: String = g.hud.dialog_lbl.text
