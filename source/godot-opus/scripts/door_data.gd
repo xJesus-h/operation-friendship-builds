@@ -1,14 +1,14 @@
 extends RefCounted
 ## Mission 1 data for EVERY beat, kept SPLIT the way the two-player game needs it:
 ##   agent_view   = what the field agent can see inside (physical things)
-##   partner_view = what the van operator sees (data: telemetry, notes, CCTV)
+##   partner_view = what the van operator sees (data: notes, CCTV)
 ## Only the host compares the two (check_vent / code / check_plate / check_mosaic). Neither player's
 ## word decides anything. The van client is only ever sent partner_view.
 ##
-##   WATER     agent: the serial stencilled on each of the 9 vents (by vent number 1-9)
-##             van:   pressure/steam telemetry listed ONLY by serial (12 lines: 9 here + 3 in other rooms)
+##   WATER     agent: which of the 9 pipes is pouring + the serial stencilled on each
+##             van:   a keypad; types the serial the agent reads out (host: valve(serial))
 ##   ELEVATOR  agent: the floor sign + the breaker panel (tags + ON/OFF)
-##             van:   the sticky note (one digit, the digit ORDER and which breaker tag to count)
+##             van:   the sticky note (which breaker tag to count); code = [floor, count]
 ##   DOOR      agent: 16 plates (one glyph, one-feature lookalikes), shuffled + each one rotated
 ##             van:   the 6-symbol order on the door CCTV (upright)
 ##   MOSAIC    agent: the frame (one of 8 pictures, 6 random holes) + 6 face-down pieces (glyph backs)
@@ -65,11 +65,10 @@ const SER_C := ["K", "X", "R", "P"]
 const LOOK := {"O": "Q", "Q": "O", "D": "O", "C": "G", "G": "C", "3": "8", "8": "3", "5": "6", "6": "5",
 	"K": "X", "X": "K", "R": "P", "P": "R"}
 const VENT_COUNT := 9
-const GHOSTS := 3
-## Breaker panel (elevator code): 12 breakers, tags L(ift) / P(ump) / F(an).
-const BREAKERS := 12
+## Breaker panel (elevator code): 8 breakers, tags L(ift) / P(ump) / F(an).
+const BREAKERS := 8
 const BUS := {"L": "LIFT", "P": "PUMP", "F": "FAN"}
-const CODE_PARTS := ["floor", "note", "breakers"]
+const CODE_LEN := 2
 
 var agent_view := {}
 var partner_view := {}
@@ -124,77 +123,23 @@ func _deal_vents(rng: RandomNumberGenerator, burst: int) -> void:
 			used[s] = true
 			serials.append(s)
 	var b: int = (burst - 1) if burst > 0 else rng.randi() % VENT_COUNT
-	# ghosts: lines in other rooms whose serial is ONE lookalike character away from a serial in here.
-	# Ghost 0 is the burst serial's twin and carries the same burst signature.
-	var ghosts: Array = []
-	var bases: Array = [b]
-	var others: Array = range(VENT_COUNT).filter(func(i): return i != b)
-	_shuffle(others, rng)
-	bases.append_array(others.slice(0, GHOSTS - 1))
-	for bi in bases:
-		var g := _twin(serials[bi], used, rng)
-		used[g] = true
-		ghosts.append(g)
-	var rows: Array = []
-	for i in VENT_COUNT:
-		rows.append(_row(serials[i], rng))
-	for g in ghosts:
-		rows.append(_row(g, rng))
-	_signature(rows[b], true, rng)
-	_signature(rows[VENT_COUNT], true, rng)                 # the burst twin (other room)
-	# decoys: pressure falling only / steam rising only
-	var pool: Array = others.slice(GHOSTS - 1)
-	_signature(rows[pool[0]], false, rng)
-	rows[pool[0]]["p_trend"] = -1
-	rows[pool[1]]["s_trend"] = 1
-	rows[VENT_COUNT + 1]["s_trend"] = 1
-	_shuffle(rows, rng)
-	agent_view["vents"] = {"serials": serials}
-	partner_view["vents"] = {"rows": rows}
+	agent_view["vents"] = {"serials": serials, "leak": b}
+	partner_view["vents"] = {"chars": [SER_A, SER_B, SER_C]}      # keypad only, nothing secret
 
-func _row(serial: String, rng: RandomNumberGenerator) -> Dictionary:
-	return {"serial": serial, "kpa": rng.randi_range(380, 520), "p_trend": [0, 1, 0][rng.randi() % 3],
-		"steam": rng.randi_range(4, 30), "s_trend": [0, -1, 0][rng.randi() % 3]}
-
-func _signature(r: Dictionary, burst: bool, rng: RandomNumberGenerator) -> void:
-	r["p_trend"] = -1 if burst else 1
-	r["s_trend"] = 1 if burst else 0
-	r["kpa"] = rng.randi_range(150, 260) if burst else r["kpa"]
-	r["steam"] = rng.randi_range(55, 90) if burst else r["steam"]
-
-## One character swapped for its lookalike, not already used.
-func _twin(s: String, used: Dictionary, rng: RandomNumberGenerator) -> String:
-	var spots: Array = [0, 1, 3]
-	_shuffle(spots, rng)
-	for k in spots:
-		var t := s
-		t[k] = LOOK[s[k]]
-		if not used.has(t):
-			return t
-	var u := s                  # all three twins taken: change two characters
-	u[0] = LOOK[s[0]]
-	u[3] = LOOK[s[3]]
-	return u
-
-static func is_burst(r: Dictionary) -> bool:
-	return r["p_trend"] == -1 and r["s_trend"] == 1
-
-## Host rule: is vent n (1-9, the agent's key) the burst one?
+## Host rule: is vent n (1-9, the agent's key) the leaking one?
 func check_vent(n: int) -> bool:
-	if n < 1 or n > VENT_COUNT:
-		return false
-	var serial: String = agent_view["vents"]["serials"][n - 1]
-	for r in partner_view["vents"]["rows"]:
-		if r["serial"] == serial:
-			return is_burst(r)
-	return false
+	return n == burst_vent()
 
-## Host/test helper: the burst vent's number.
+## Host/test helper: the leak vent's number.
 func burst_vent() -> int:
-	for n in range(1, VENT_COUNT + 1):
-		if check_vent(n):
-			return n
-	return 0
+	return agent_view["vents"]["leak"] + 1
+
+func leak_serial() -> String:
+	return serial_of(burst_vent())
+
+## Host rule: the van typed a serial. 1-9 = the vent in this room with that serial, 0 = no such valve.
+func valve(serial: String) -> int:
+	return agent_view["vents"]["serials"].find(serial) + 1
 
 # ---------------------------------------------------------------- elevator
 func _deal_lift(rng: RandomNumberGenerator) -> void:
@@ -210,24 +155,16 @@ func _deal_lift(rng: RandomNumberGenerator) -> void:
 	var mine: Array = brk.filter(func(x): return x["tag"] == count_tag)
 	mine[0]["on"] = true
 	mine[1]["on"] = false
-	var order: Array = CODE_PARTS.duplicate()
-	_shuffle(order, rng)
 	agent_view["lift"] = {"floor": rng.randi_range(1, 9), "breakers": brk}
-	partner_view["lift"] = {"note": rng.randi_range(1, 9), "order": order, "count": count_tag}
+	partner_view["lift"] = {"count": count_tag}
 
 func breaker_count() -> int:
 	var tag: String = partner_view["lift"]["count"]
 	return agent_view["lift"]["breakers"].filter(func(x): return x["tag"] == tag and x["on"]).size()
 
-## Host rule: the 3-digit lift code (needs both views).
+## Host rule: the 2-digit lift code (needs both views): floor sign, then the counted breakers.
 func code() -> Array:
-	var c: Array = []
-	for part in partner_view["lift"]["order"]:
-		match part:
-			"floor": c.append(agent_view["lift"]["floor"])
-			"note": c.append(partner_view["lift"]["note"])
-			"breakers": c.append(breaker_count())
-	return c
+	return [agent_view["lift"]["floor"], breaker_count()]
 
 # ---------------------------------------------------------------- door + mosaic
 func check_plate(step: int, plate_idx: int) -> bool:
@@ -238,24 +175,9 @@ func check_mosaic(piece: int, slot: int) -> bool:
 	return partner_view["piece_key"][agent_view["tray"][piece]] == slot
 
 # ---------------------------------------------------------------- van-side helpers (partner_view only)
-## The serials whose telemetry shows the burst signature (one is in the agent's room, one is not).
-static func burst_serials(pv: Dictionary) -> Array:
-	var out: Array = []
-	for r in pv["vents"]["rows"]:
-		if is_burst(r):
-			out.append(r["serial"])
-	return out
-
-## The sticky note on the van's dash: digit order, the van's own digit, which breakers to count.
+## The sticky note on the van's dash: which breakers to count (the digit order is fixed).
 static func note_text(pv: Dictionary) -> String:
-	var l: Dictionary = pv["lift"]
-	var parts: Array = []
-	for p in l["order"]:
-		match p:
-			"floor": parts.append("FLOOR SIGN")
-			"note": parts.append(str(l["note"]))
-			"breakers": parts.append("HOW MANY %s BREAKERS ARE ON" % BUS[l["count"]])
-	return "LIFT OVERRIDE:  " + "  ·  ".join(parts)
+	return "LIFT OVERRIDE:  FLOOR SIGN  ·  HOW MANY %s BREAKERS ARE ON" % BUS[pv["lift"]["count"]]
 
 ## The code as the van works it out once the agent has read out the floor sign and the breakers.
 ## breakers = [{num, tag, on}, ...] as the agent sees them.
@@ -265,10 +187,7 @@ static func code_from(pv: Dictionary, floor_n: int, breakers: Array) -> Array:
 	for b in breakers:
 		if b["tag"] == l["count"] and b["on"]:
 			n += 1
-	var c: Array = []
-	for p in l["order"]:
-		c.append({"floor": floor_n, "note": l["note"], "breakers": n}[p])
-	return c
+	return [floor_n, n]
 
 # ---------------------------------------------------------------- agent-side helpers (agent_view only)
 static func breaker_text(av: Dictionary) -> String:

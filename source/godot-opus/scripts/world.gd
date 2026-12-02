@@ -579,6 +579,18 @@ func set_burst_vent(index: int) -> void:
 	for j in 2:
 		ripples[j].position = Vector3(p.x, ripples[j].position.y, p.z)
 
+## The van shut the wrong valve: that pipe bursts too (pour column 1 moves under it; one extra is enough).
+func burst_extra(index: int) -> void:
+	if pours.size() < 2:
+		return
+	var p: Vector3 = vent_info[index]["pos"]
+	pours[1].position = Vector3(p.x, pours[1].position.y, p.z)
+	for j in range(4, 8):
+		drops[j].position = Vector3(p.x, drops[j].position.y, p.z)
+	splashes[1].position = Vector3(p.x, splashes[1].position.y, p.z)
+	for j in range(2, 4):
+		ripples[j].position = Vector3(p.x, ripples[j].position.y, p.z)
+
 ## A sign plate showing the DANGER / PIPELINE sign painted in the cutscene.
 func painted_sign(pos: Vector3, rot_y: float) -> void:
 	var q := MeshInstance3D.new()
@@ -711,9 +723,8 @@ func stencil_serials(serials: Array) -> void:
 			l.outline_size = 8
 			l.outline_modulate = Color(0.05, 0.08, 0.12)
 
-## Steam pours from all nine vents, so the agent can't see which one is the burst main's.
-## The water itself now falls from the split main (pour 0 moved off the vents).
-func vent_steam() -> void:
+## Thin steam on all nine vents (atmosphere only); the water visibly pours out of the leaking one.
+func vent_steam(leak: int) -> void:
 	# soft round puffs (radial-gradient texture), two per vent, instead of flat slabs
 	var g := Gradient.new()
 	g.set_color(0, Color(1, 1, 1, 1))
@@ -736,25 +747,19 @@ func vent_steam() -> void:
 			sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			sm.albedo_texture = tex
-			sm.albedo_color = Color(0.82, 0.88, 0.9, 0.55)
+			sm.albedo_color = Color(0.82, 0.88, 0.9, 0.35)
 			sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 			q.material_override = sm
 			q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			q.position = vent_info[i]["pos"] + (Vector3(0, -0.6, 0) if k == 0 else Vector3(0.15, -1.05, 0.1))
 			add_child(q)
 			steam.append(q)
-	var p := Vector3(4.4, 0, 0.2)       # straight down from the split in the main
-	pours[0].position = Vector3(p.x, pours[0].position.y, p.z)
-	for j in 4:
-		drops[j].position = Vector3(p.x, drops[j].position.y, p.z)
-	splashes[0].position = Vector3(p.x, splashes[0].position.y, p.z)
-	for j in 2:
-		ripples[j].position = Vector3(p.x, ripples[j].position.y, p.z)
+	set_burst_vent(leak)
 
 func animate_steam(t: float, thin: bool) -> void:
 	for i in steam.size():
 		var q: MeshInstance3D = steam[i]
-		q.material_override.albedo_color.a = (0.22 if thin else 0.7) + sin(t * 2.0 + i * 1.3) * 0.08
+		q.material_override.albedo_color.a = (0.22 if thin else 0.35) + sin(t * 2.0 + i * 1.3) * 0.08
 		q.scale = Vector3.ONE * (1.0 + sin(t * 1.4 + i) * 0.08)
 
 ## Floor sign by the lift: one digit of the lift code (the van can't see it).

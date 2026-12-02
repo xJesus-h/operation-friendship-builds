@@ -45,12 +45,8 @@ func tick(d: float) -> void:
 			g.in_e = true
 		S.VENTS:
 			g.in_e = false
-			var ser: Array = av["vents"]["serials"]
-			var parts: Array = []
-			for i in ser.size():
-				parts.append("%d: %s" % [i + 1, ser[i]])
-			_once("vents", "I'm up. Nine vents, ALL steaming — can't see which one's blowing. Serials on them — " + ",  ".join(parts) + ". Which one?")
-			_answer("vent")
+			var leak: int = av["vents"]["leak"]
+			_once("vents", "Pipe %d is pouring! Serial on it: %s." % [leak + 1, av["vents"]["serials"][leak]])
 		S.ELEVATOR:
 			var lift: Dictionary = av["lift"]
 			_once("lift", "Lift's coming down on me! Floor sign says SUBLEVEL %d. Breaker panel: %s." % [lift["floor"], DoorData.breaker_text(av)])
@@ -75,7 +71,7 @@ func tick(d: float) -> void:
 						break
 				radio("Piece %s: %s. Where does it go?" % [DoorData.PIECE_NAMES[piece], DoorData.GLYPHS[av["tray"][piece]]])
 			_answer("slot")
-	heard = heard.filter(func(a): return a.get("kind", "") in ["vent", "plate", "slot"])
+	heard = heard.filter(func(a): return a.get("kind", "") in ["plate", "slot"])
 
 ## Act on the van's calls for the current beat (one per reaction time).
 func _answer(kind: String) -> void:
@@ -87,13 +83,6 @@ func _answer(kind: String) -> void:
 		return
 	wait = REACT
 	match kind:
-		"vent":
-			var n: int = av["vents"]["serials"].find(a["value"]) + 1
-			if n <= 0:
-				radio("There's no %s on any vent in here." % a["value"])
-			else:
-				radio("Shutting vent %d — %s." % [n, a["value"]])
-				g.press_vent(n)
 		"plate":
 			var idx: int = av["plates"].find(a["value"])
 			if idx >= 0:

@@ -52,10 +52,11 @@ func hold(on: bool) -> void:
 func ping() -> void:
 	request("ping")
 
-## Solo VAN only (the scripted agent can't hear you): these clicks are your voice.
-func call_vent(serial: String) -> void:
-	request("call", {"kind": "vent", "value": serial})
+## The serial the agent read out, typed on the VENTS keypad. The host judges it.
+func valve(serial: String) -> void:
+	request("valve", serial)
 
+## Solo VAN only (the scripted agent can't hear you): these clicks are your voice.
 func call_plate(id: String) -> void:
 	request("call", {"kind": "plate", "value": id})
 
@@ -65,12 +66,12 @@ func call_slot(slot: int) -> void:
 func objective() -> String:
 	match st():
 		"INTRO", "CUTSCENE", "PIPE":
-			return "AGENT IS PINNED — get ready: VENTS telemetry"
+			return "AGENT IS PINNED — get ready: VENTS keypad"
 		"VENTS":
-			return "FIND THE BURST LINE (VENTS) — the agent reads you the serials on his vents"
+			return "CLOSE THE POURING PIPE (VENTS) — the agent reads you its serial, you type it"
 		"ELEVATOR":
 			if not snap.get("code_ok", false):
-				return "CRACK THE LIFT CODE (HACK) — sticky note + the agent's floor sign + breakers"
+				return "CRACK THE 2-DIGIT LIFT CODE (HACK) — floor sign + counted breakers"
 			return "HOLD THE LIFT BRAKE IN THE GREEN (HACK) while the agent crawls to the crowbar"
 		"DOOR_WALK":
 			return "AGENT HEADING FOR THE DOOR — open the DOOR screen"
