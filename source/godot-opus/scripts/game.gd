@@ -167,6 +167,7 @@ func _ready() -> void:
 	vent_correct = door.burst_vent()                       # host-side only (rules, tests)
 	var av: Dictionary = door.agent_view                   # the agent's physical clues go into the room
 	world.stencil_serials(av["vents"]["serials"])
+	world.plate_glyphs(av["plates"], av["rot"])
 	world.vent_steam()
 	world.floor_sign(av["lift"]["floor"])
 	world.breaker_panel(av["lift"]["breakers"])
