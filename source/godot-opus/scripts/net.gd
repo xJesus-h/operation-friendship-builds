@@ -7,6 +7,8 @@ extends Node
 
 const PORT := 24680
 const SNAP_EVERY := 0.1
+const RelayPeer := preload("res://scripts/relay_peer.gd")
+const RELAY_URL := "wss://chipanik.com/of-relay"   # override: --relay=URL, or [net] relay_url in user://settings.cfg
 
 signal peer_joined
 signal peer_left
@@ -14,6 +16,8 @@ signal view_received(view: Dictionary, snap: Dictionary)
 signal joined
 signal join_failed
 signal cam_frame(cam: int, jpg: PackedByteArray)
+signal room_ready(code: String)  # ONLINE host: the relay gave this room code
+signal relay_failed(msg: String) # ONLINE host: the relay is unreachable / refused / lost (the guest gets join_failed / peer_left)
 
 var is_host := false
 var game: Node = null            # host: the authoritative game (set by boot on every spawn)
@@ -22,16 +26,20 @@ var peer_id := 0                 # host: the van's peer id (one van only)
 var snap_t := 0.0
 var requests := 0                # host: requests received (tests)
 var cam_rx := 0                  # van: live CCTV frames received (tests)
+var online := false              # true = over the WebSocket relay (room codes), false = ENet LAN
 
 ## `ready_peer`: an ENet server already opened elsewhere (the lobby's role swap opens it before it lets go
 ## of the old link, so a busy port is reported while both players are still in the lobby).
-func host(port := PORT, ready_peer: ENetMultiplayerPeer = null) -> int:
+func host(port := PORT, ready_peer: MultiplayerPeer = null) -> int:
+	if ready_peer is RelayPeer:
+		return host_online("", ready_peer)
 	var peer := ready_peer
 	if peer == null:
-		peer = ENetMultiplayerPeer.new()
-		var err := peer.create_server(port, 1)
+		var enet := ENetMultiplayerPeer.new()
+		var err := enet.create_server(port, 1)
 		if err != OK:
 			return err
+		peer = enet
 	multiplayer.multiplayer_peer = peer
 	is_host = true
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -49,6 +57,62 @@ func join(ip: String, port := PORT) -> int:
 	multiplayer.connection_failed.connect(func(): join_failed.emit())
 	multiplayer.server_disconnected.connect(func(): peer_left.emit())
 	return OK
+
+## The relay URL: --relay=URL on the command line, else [net] relay_url in the settings file, else the default.
+static func relay_url(cfg_path := "user://settings.cfg") -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--relay="):
+			return a.substr(8)
+	var c := ConfigFile.new()
+	if c.load(cfg_path) == OK:
+		var u := str(c.get_value("net", "relay_url", "")).strip_edges()
+		if u != "":
+			return u
+	return RELAY_URL
+
+## ONLINE host: open a room on the relay (room_ready gives the code). `ready_peer`: a RelayPeer that already
+## opened its room (the lobby's online role swap); it is polled from now on by this node's multiplayer.
+func host_online(url: String, ready_peer: MultiplayerPeer = null) -> int:
+	var rp = ready_peer
+	if rp == null:
+		rp = RelayPeer.new()
+		var err: int = rp.host(url)
+		if err != OK:
+			return err
+	multiplayer.multiplayer_peer = rp
+	is_host = true
+	online = true
+	rp.room_ready.connect(func(code): room_ready.emit(code))
+	rp.failed.connect(func(msg): relay_failed.emit(msg))
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	if rp.room_code != "":
+		room_ready.emit.call_deferred(rp.room_code)
+	return OK
+
+## ONLINE guest: join a room by its code.
+func join_online(url: String, code: String) -> int:
+	var rp := RelayPeer.new()
+	var err: int = rp.join(url, code)
+	if err != OK:
+		return err
+	multiplayer.multiplayer_peer = rp
+	is_host = false
+	online = true
+	multiplayer.connected_to_server.connect(func(): joined.emit())
+	multiplayer.connection_failed.connect(func(): join_failed.emit())
+	multiplayer.server_disconnected.connect(func(): peer_left.emit())
+	return OK
+
+## ONLINE: why the relay link ended ("" if it didn't / LAN).
+func relay_error() -> String:
+	var rp = multiplayer.multiplayer_peer
+	return rp.error_msg if rp is RelayPeer else ""
+
+## ONLINE: this room's code ("" on LAN or before the relay answered).
+func room_code() -> String:
+	var rp = multiplayer.multiplayer_peer
+	return rp.room_code if rp is RelayPeer else ""
 
 func close() -> void:
 	if multiplayer.multiplayer_peer:
