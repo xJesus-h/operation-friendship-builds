@@ -13,6 +13,9 @@ const Net := preload("res://scripts/net.gd")
 const SimAgent := preload("res://scripts/sim_agent.gd")
 const Cctv := preload("res://scripts/cctv.gd")
 const NetTest := preload("res://scripts/net_autotest.gd")
+const Lobby := preload("res://scripts/lobby.gd")
+const MenuUI := preload("res://scripts/menu_ui.gd")
+const LobbyTest := preload("res://scripts/lobby_autotest.gd")
 
 var game: Node3D
 var testing := false
@@ -28,9 +31,31 @@ var solo_vp: SubViewport    # solo VAN: the hidden local host game lives in here
 var solo_game: Node3D
 var room_shown := false     # the van-room intro plays once per launch
 var wait_layer: CanvasLayer
+# start menu + lobby (menu_ui.gd / lobby.gd)
+var embedded := false       # lobby test: an extra Boot inside a test branch (ignores the command line)
+var cfg_path := "user://settings.cfg"
+var menu: Control
+var menu_layer: CanvasLayer
+var lobby: Node
+var lobby_port := Net.PORT  # the role swap uses lobby_port + 1
+var lobby_ip := ""          # guest: the host's address (back to it if a role swap fails)
+var swap_wait := 10.0       # s to reach the agent after a role swap (the agent side waits twice that)
+var swap_join_port := 0     # test hook: join this port instead after a swap (= unreachable agent)
+var swap_gen := 0           # bumps on every swap attempt / leave, so stale swap timeouts do nothing
 
 func _ready() -> void:
+	if embedded:
+		return
 	var args := OS.get_cmdline_user_args()
+	if "--lobby-test" in args:
+		testing = true
+		var lt := LobbyTest.new()
+		add_child(lt)
+		lt.run.call_deferred(self)
+		return
+	if "--lobbyshots" in args:
+		_lobbyshots.call_deferred()
+		return
 	testing = "--poc-test" in args or "--fable-test" in args
 	if "--net-test" in args:
 		testing = true
@@ -56,7 +81,7 @@ func _ready() -> void:
 			_vanshots.call_deferred()
 		return
 	if args.is_empty():
-		_role_menu()      # normal launch: pick a side
+		_main_menu()      # normal launch: main menu -> lobby / solo
 		return
 	_spawn()
 	if "--handshots" in args:
@@ -286,53 +311,193 @@ func _snap(shot_name: String) -> void:
 	get_viewport().get_texture().get_image().save_png("build/shot_%s.png" % shot_name)
 
 # ---------------------------------------------------------------- two sides
-## Start menu: AGENT hosts (shows LAN IP + port), VAN OPERATOR joins (IP field), plus the two solo modes.
-func _role_menu() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.065, 0.07)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(bg)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 14)
-	layer.add_child(box)
-	var t := Label.new()
-	t.text = "OPERATION FRIENDSHIP — MISSION 1"
-	t.add_theme_font_size_override("font_size", 40)
-	t.add_theme_color_override("font_color", Color(0.9, 0.5, 0.18))
-	box.add_child(t)
-	var ip := LineEdit.new()
-	ip.text = "127.0.0.1"
-	ip.custom_minimum_size = Vector2(520, 44)
-	ip.add_theme_font_size_override("font_size", 22)
-	for pair in [["AGENT  — HOST a two-player game", "host"], ["VAN OPERATOR  — JOIN the agent at this IP:", "join"],
-			["SOLO AGENT  (bot operator)", "agent"], ["SOLO VAN OPERATOR  (simulated agent)", "van"]]:
-		var b := Button.new()
-		b.text = pair[0]
-		b.custom_minimum_size = Vector2(620, 58)
-		b.add_theme_font_size_override("font_size", 24)
-		b.pressed.connect(func(): _pick(pair[1], layer, ip.text))
-		box.add_child(b)
-		if pair[1] == "join":
-			box.add_child(ip)
-	var hint := Label.new()
-	hint.text = "Two players: talk over your own voice chat. Same PC works too (127.0.0.1)."
-	hint.add_theme_color_override("font_color", Color(0.72, 0.68, 0.52))
-	box.add_child(hint)
-	box.position = Vector2(640 - 310, 120)
+## Start menu (menu_ui.gd): PLAY TOGETHER -> lobby with character selection, PLAY SOLO, QUIT.
+func _main_menu(msg := "") -> void:
+	swap_gen += 1
+	_drop_lobby()
+	_drop_link()
+	coop_mode = false
+	_show_menu().show_main(msg)
 
-func _pick(side: String, layer: CanvasLayer, ip := "127.0.0.1") -> void:
-	layer.queue_free()
-	match side:
-		"agent":
-			_spawn()
-		"van":
-			restart_van()
-		"host":
-			host_game()
-		"join":
-			join_game(ip)
+func _show_menu() -> Control:
+	if wait_layer:
+		wait_layer.queue_free()
+		wait_layer = null
+	if menu == null or not is_instance_valid(menu):
+		menu_layer = CanvasLayer.new()
+		menu_layer.layer = 5
+		add_child(menu_layer)
+		menu = MenuUI.new()
+		menu_layer.add_child(menu)
+		menu.setup(self)
+	return menu
+
+func _close_menu() -> void:
+	if menu_layer and is_instance_valid(menu_layer):
+		menu_layer.queue_free()
+	menu_layer = null
+	menu = null
+
+func solo(side: String) -> void:
+	_close_menu()
+	if side == "agent":
+		_spawn()
+	else:
+		restart_van()
+
+func cfg_get(key: String, def = null):
+	var c := ConfigFile.new()
+	c.load(cfg_path)
+	return c.get_value("player", key, def)
+
+func cfg_set(key: String, value) -> void:
+	var c := ConfigFile.new()
+	c.load(cfg_path)
+	c.set_value("player", key, value)
+	c.save(cfg_path)
+
+func _new_link() -> Node:
+	_drop_link()
+	link = Net.new()
+	link.name = "Link"
+	add_child(link)
+	return link
+
+func _drop_link() -> void:
+	if link and is_instance_valid(link):
+		link.close()
+		remove_child(link)
+		link.queue_free()
+	link = null
+
+func _drop_lobby() -> void:
+	if lobby and is_instance_valid(lobby):
+		remove_child(lobby)
+		lobby.queue_free()
+	lobby = null
+
+## Test / dev: drop every connection and screen this Boot owns.
+func shutdown() -> void:
+	swap_gen += 1
+	_drop_lobby()
+	_drop_link()
+	_close_menu()
+
+# ---------------------------------------------------------------- lobby (host = slot 0, guest = slot 1)
+func lobby_host(msg := "") -> void:
+	swap_gen += 1
+	_drop_lobby()
+	_new_link()
+	if link.host(lobby_port) != OK:
+		_main_menu("Could not open port %d — is another game already hosting on this PC?" % lobby_port)
+		return
+	lobby = Lobby.new()
+	lobby.name = "Lobby"
+	add_child(lobby)
+	lobby.setup_host(link, cfg_get("name", "Player 1"), Net.lan_ip(), lobby_port)
+	lobby.swap_answer.connect(_on_swap_answer, CONNECT_DEFERRED)   # never drop the link inside its own poll
+	_show_menu().show_lobby(lobby, msg)
+
+func lobby_join(ip: String, msg := "") -> void:
+	swap_gen += 1
+	ip = ip.strip_edges()
+	if ip == "":
+		ip = "127.0.0.1"
+	cfg_set("last_ip", ip)
+	lobby_ip = ip
+	_drop_lobby()
+	_new_link()
+	lobby = Lobby.new()
+	lobby.name = "Lobby"
+	add_child(lobby)
+	lobby.setup_guest(link, cfg_get("name", "Player 2"), ip, lobby_port)
+	if link.join(ip, lobby_port) != OK:
+		_main_menu("Could not start a connection to %s." % ip)
+		return
+	lobby.left.connect(func(): _main_menu("No lobby at %s:%d any more — the host left, or isn't hosting." % [ip, lobby_port]), CONNECT_DEFERRED)
+	lobby.start.connect(_on_lobby_start, CONNECT_DEFERRED)
+	link.view_received.connect(_on_view)     # the game began (or was already running): this side is the van
+	link.cam_frame.connect(_on_cam_frame)
+	_show_menu().show_lobby(lobby, msg)
+
+func lobby_leave() -> void:
+	_main_menu()
+
+## HOST pressed START (both cards claimed, both ready).
+func lobby_start() -> void:
+	if lobby == null:
+		return
+	var mode: String = lobby.begin(lobby_port + 1)
+	if mode == "normal":
+		print("LOBBY: start (host = agent)")
+		_drop_lobby()
+		_close_menu()
+		coop_mode = true
+		link.peer_joined.connect(_on_van_joined)
+		link.peer_left.connect(_on_van_lost)
+		_spawn()                  # the existing host flow: game + send_view + CCTV
+	elif mode == "swap":
+		print("LOBBY: start (swap: the guest is the agent)")
+		swap_gen += 1
+		menu.show_wait("Swapping roles…\nThe game runs on the agent's PC — moving the link there.")
+		var gen := swap_gen
+		get_tree().create_timer(swap_wait).timeout.connect(func():
+			if gen == swap_gen:
+				_swap_failed_host("your friend's PC didn't answer"))
+
+## HOST (van) during a swap: the guest opened its server (ok) or could not (stay in the lobby).
+func _on_swap_answer(ok: bool) -> void:
+	if not ok:
+		swap_gen += 1
+		lobby.reopen()
+		menu.show_lobby(lobby, "Role swap failed: your friend's PC couldn't open port %d. Try again, or take the AGENT card yourself." % (lobby_port + 1))
+		return
+	swap_gen += 1             # the answer came: its own timeout is void
+	var ip: String = link.peer_address()
+	var port: int = swap_join_port if swap_join_port > 0 else lobby_port + 1
+	var gen := swap_gen
+	_drop_lobby()
+	_drop_link()
+	join_game(ip, port, func(): if gen == swap_gen: _swap_failed_host("couldn't reach %s:%d" % [ip, port]))
+	_show_menu().show_wait("Swapping roles…\nJoining the agent at %s." % ip)
+	get_tree().create_timer(swap_wait).timeout.connect(func():
+		if gen == swap_gen:
+			_swap_failed_host("couldn't reach %s:%d (firewall?)" % [ip, port]))
+
+func _swap_failed_host(why: String) -> void:
+	print("LOBBY: swap failed on the host side: ", why)
+	_drop_link()
+	lobby_host("Role swap failed: %s. Back in the lobby — your friend will rejoin." % why)
+
+## GUEST: the host pressed START.
+func _on_lobby_start(mode: String, port: int) -> void:
+	if mode == "normal":
+		menu.show_wait("Starting — the agent's game is loading…")
+		return                    # rx_view -> _on_view builds the van
+	swap_gen += 1
+	var gen := swap_gen
+	menu.show_wait("Swapping roles…\nYou're the AGENT: the game runs on your PC.")
+	var srv := ENetMultiplayerPeer.new()
+	if srv.create_server(port, 1) != OK:
+		lobby.answer_swap(false)
+		lobby.phase = "lobby"
+		menu.show_lobby(lobby, "Role swap failed: couldn't open port %d on your PC. Ask the host to take the AGENT card, or try again." % port)
+		return
+	lobby.answer_swap(true)
+	await get_tree().create_timer(0.3).timeout      # let the answer leave before the lobby link goes
+	if gen != swap_gen:
+		srv.close()
+		return
+	_drop_lobby()
+	_drop_link()
+	host_game(port, srv)
+	_show_menu().show_wait("Swapping roles…\nYou're the AGENT: waiting for the van to connect.")
+	get_tree().create_timer(swap_wait * 2.0).timeout.connect(func():
+		if gen == swap_gen:
+			print("LOBBY: swap failed on the guest side")
+			_drop_link()
+			coop_mode = false
+			lobby_join(lobby_ip, "Role swap failed: your friend couldn't reach your PC (firewall?). Back in the lobby."))
 
 func _banner(text: String) -> void:
 	if wait_layer:
@@ -351,22 +516,26 @@ func _banner(text: String) -> void:
 	wait_layer.add_child(l)
 
 ## AGENT = HOST. Waits for the van, then the mission starts (one shared clock on this machine).
-func host_game(port := Net.PORT) -> void:
+## `ready_peer`: an ENet server already opened (the lobby's role swap).
+func host_game(port := Net.PORT, ready_peer: ENetMultiplayerPeer = null) -> bool:
 	coop_mode = true
-	link = Net.new()
-	link.name = "Link"
-	add_child(link)
-	if link.host(port) != OK:
+	_new_link()
+	if link.host(port, ready_peer) != OK:
 		_banner("Could not open port %d — is another game already hosting?" % port)
-		return
+		return false
 	_banner("HOSTING — tell the van operator your IP:  %s   (port %d)\nSame PC: 127.0.0.1\n\nWaiting for the van to join…" % [Net.lan_ip(), port])
 	link.peer_joined.connect(_on_van_joined)
-	link.peer_left.connect(func():
-		if game:
-			game.set_caption("[VAN LINK LOST — waiting for them to rejoin]", 6.0))
+	link.peer_left.connect(_on_van_lost)
+	return true
+
+func _on_van_lost() -> void:
+	if game:
+		game.set_caption("[VAN LINK LOST — waiting for them to rejoin]", 6.0)
 
 func _on_van_joined() -> void:
 	print("HOST: van joined")
+	swap_gen += 1
+	_close_menu()
 	if wait_layer:
 		wait_layer.queue_free()
 		wait_layer = null
@@ -376,21 +545,34 @@ func _on_van_joined() -> void:
 		link.send_view()     # van rejoined mid-run
 
 ## VAN = CLIENT. Everything it shows comes from the host.
-func join_game(ip: String, port := Net.PORT) -> void:
-	link = Net.new()
-	link.name = "Link"
-	add_child(link)
+## `on_fail`: what to do when nobody answers (the lobby's role swap goes back to the lobby).
+func join_game(ip: String, port := Net.PORT, on_fail := Callable()) -> void:
+	_new_link()
 	_banner("Joining %s:%d…" % [ip, port])
 	if link.join(ip, port) != OK:
-		_banner("Could not start the connection to %s." % ip)
+		if on_fail.is_valid():
+			on_fail.call()
+		else:
+			_banner("Could not start the connection to %s." % ip)
 		return
-	link.join_failed.connect(func(): _banner("No agent found at %s:%d. Is the agent hosting?" % [ip, port]))
-	link.peer_left.connect(func(): _banner("The agent's game closed. (Link lost)"))
+	if on_fail.is_valid():
+		link.join_failed.connect(on_fail, CONNECT_DEFERRED)
+	else:
+		link.join_failed.connect(func(): _banner("No agent found at %s:%d. Is the agent hosting?" % [ip, port]))
+	link.peer_left.connect(_on_agent_lost)
 	link.view_received.connect(_on_view)
 	link.cam_frame.connect(_on_cam_frame)
 
+func _on_agent_lost() -> void:
+	_banner("The agent's game closed. (Link lost)")
+
 func _on_view(view: Dictionary, snap: Dictionary) -> void:
 	print("VAN: got the run's partner_view (state %s, %.0f s left)" % [snap.get("state", "?"), snap.get("t", 0.0)])
+	swap_gen += 1
+	_drop_lobby()             # came from the lobby: the game has begun
+	_close_menu()
+	if not link.peer_left.is_connected(_on_agent_lost):
+		link.peer_left.connect(_on_agent_lost)
 	if wait_layer:
 		wait_layer.queue_free()
 		wait_layer = null
@@ -471,6 +653,48 @@ func _set_room(on: bool) -> void:
 func _unhandled_key_input(ev: InputEvent) -> void:
 	if van_room and room_t < 0.0 and ev.pressed and not ev.echo and (ev as InputEventKey).keycode == KEY_TAB:
 		_set_room(not in_room)
+
+## Dev tool: `-- --lobbyshots` (xvfb) — main menu, the lobby from both sides (a second embedded Boot is the
+## guest, over ENet on localhost), the swap screen.
+func _lobbyshots() -> void:
+	_main_menu()
+	await _snap("lobby_1_main")
+	lobby_port = 24760
+	cfg_path = "user://lobbyshots_host.cfg"
+	lobby_host()
+	var branch := Node.new()
+	branch.name = "ShotGuest"
+	add_child(branch)
+	get_tree().set_multiplayer(SceneMultiplayer.new(), branch.get_path())
+	var g: Node = get_script().new()
+	g.name = "B"
+	g.embedded = true
+	g.lobby_port = lobby_port
+	g.cfg_path = "user://lobbyshots_guest.cfg"
+	branch.add_child(g)
+	g.lobby_join("127.0.0.1")
+	g.menu_layer.visible = false
+	for i in 120:
+		await get_tree().process_frame
+	lobby.act("name", "Alpha")
+	g.lobby.act("name", "Bravo")
+	lobby.act("claim", "agent")
+	lobby.act("ready", true)
+	g.lobby.act("claim", "van")
+	for i in 30:
+		await get_tree().process_frame
+	await _snap("lobby_2_host")
+	menu_layer.visible = false
+	g.menu_layer.visible = true
+	g.lobby.act("claim", "agent")       # refused: shows the note
+	await _snap("lobby_3_guest")
+	g.menu_layer.visible = false
+	menu_layer.visible = true
+	menu.show_wait("Swapping roles…\nThe game runs on the agent's PC — moving the link there.")
+	await _snap("lobby_4_swap")
+	g.shutdown()
+	shutdown()
+	get_tree().quit()
 
 ## Dev tool: `-- --vanshots` (xvfb) — one screenshot per van screen.
 func _vanshots() -> void:
