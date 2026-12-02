@@ -649,3 +649,72 @@ func walkable(p: Vector3, side_open: bool, crouch := false, shimmy := false, hat
 		if p.x >= r[0] and p.x <= r[1] and p.z >= r[2] and p.z <= r[3]:
 			return true
 	return false
+
+# ---------------------------------------------------------------- V6 co-op: agent-side physical clues
+# (new, separate from the room build above: serial stencils, vent steam, floor sign, breaker panel)
+const POS_FLOOR_SIGN := Vector3(16.9, 0, 1.0)     # where the agent stands to read the floor sign
+const POS_BREAKERS := Vector3(11.4, 0, -1.0)      # ...and the lift breaker panel
+var steam: Array = []                              # one steam cloud per vent (hides the burst one)
+
+## Each vent's serial stencilled beside its number (the van only knows vents by serial).
+func stencil_serials(serials: Array) -> void:
+	for i in vent_info.size():
+		var p: Vector3 = vent_info[i]["pos"]
+		@warning_ignore("integer_division")
+		var dx: float = DUCT_XS[i / 3]
+		for side in [-1.0, 1.0]:
+			var l := label(serials[i], Vector3(dx + side * 0.557, VENT_Y - 0.02, p.z + side * 0.42), side * PI / 2,
+				Color(0.95, 0.9, 0.72), 40)
+			l.pixel_size = 0.004
+			l.outline_size = 8
+			l.outline_modulate = Color(0.05, 0.08, 0.12)
+
+## Steam pours from all nine vents, so the agent can't see which one is the burst main's.
+## The water itself now falls from the split main (pour 0 moved off the vents).
+func vent_steam() -> void:
+	for i in vent_info.size():
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(1.1, 1.5)
+		q.mesh = qm
+		var sm := StandardMaterial3D.new()
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.albedo_color = Color(0.85, 0.88, 0.9, 0.55)
+		sm.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+		q.material_override = sm
+		q.position = vent_info[i]["pos"] + Vector3(0, -0.85, 0)
+		add_child(q)
+		steam.append(q)
+	var p := Vector3(4.4, 0, 0.2)       # straight down from the split in the main
+	pours[0].position = Vector3(p.x, pours[0].position.y, p.z)
+	for j in 4:
+		drops[j].position = Vector3(p.x, drops[j].position.y, p.z)
+	splashes[0].position = Vector3(p.x, splashes[0].position.y, p.z)
+	for j in 2:
+		ripples[j].position = Vector3(p.x, ripples[j].position.y, p.z)
+
+func animate_steam(t: float, thin: bool) -> void:
+	for i in steam.size():
+		var q: MeshInstance3D = steam[i]
+		q.material_override.albedo_color.a = (0.18 if thin else 0.5) + sin(t * 2.0 + i * 1.3) * 0.06
+		q.scale = Vector3.ONE * (1.0 + sin(t * 1.4 + i) * 0.08)
+
+## Floor sign by the lift: one digit of the lift code (the van can't see it).
+func floor_sign(n: int) -> void:
+	var plate := box(Vector3(16.9, 1.95, 1.98), Vector3(0.9, 0.55, 0.03), Color(0.15, 0.2, 0.3), true)
+	plate.rotation.y = PI
+	label("SUBLEVEL", Vector3(0, 0.12, 0.02), 0.0, Color(0.9, 0.9, 0.85), 30, plate)
+	label(str(n), Vector3(0, -0.1, 0.02), 0.0, Color(1, 0.85, 0.2), 64, plate)
+
+## Lift breaker panel on the corridor wall: 12 breakers, each tagged L / P / F, lamp lit = ON.
+func breaker_panel(breakers: Array) -> void:
+	var pan := box(Vector3(11.4, 1.45, -1.97), Vector3(1.3, 0.8, 0.06), Color(0.5, 0.52, 0.5), true)
+	label("BREAKERS", Vector3(0, 0.33, 0.04), 0.0, Color.BLACK, 24, pan)
+	for i in breakers.size():
+		var b: Dictionary = breakers[i]
+		@warning_ignore("integer_division")
+		var lp := Vector3(-0.5 + (i % 6) * 0.2, 0.12 - (i / 6) * 0.3, 0.04)
+		box(lp, Vector3(0.07, 0.1, 0.03), Color(0.15, 0.15, 0.16), false, 0.0, pan)
+		box(lp + Vector3(0, 0.08, 0.01), Vector3(0.04, 0.03, 0.02), Color(0.3, 1, 0.4) if b["on"] else Color(0.12, 0.14, 0.12), false, 2.0 if b["on"] else 0.0, pan)
+		label("%d%s" % [b["num"], b["tag"]], lp + Vector3(0, -0.1, 0.01), 0.0, Color.BLACK, 18, pan)

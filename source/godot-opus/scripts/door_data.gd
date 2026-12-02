@@ -236,6 +236,49 @@ func check_plate(step: int, plate_idx: int) -> bool:
 func check_mosaic(piece: int, slot: int) -> bool:
 	return partner_view["piece_key"][agent_view["tray"][piece]] == slot
 
+# ---------------------------------------------------------------- van-side helpers (partner_view only)
+## The serials whose telemetry shows the burst signature (one is in the agent's room, one is not).
+static func burst_serials(pv: Dictionary) -> Array:
+	var out: Array = []
+	for r in pv["vents"]["rows"]:
+		if is_burst(r):
+			out.append(r["serial"])
+	return out
+
+## The sticky note on the van's dash: digit order, the van's own digit, which breakers to count.
+static func note_text(pv: Dictionary) -> String:
+	var l: Dictionary = pv["lift"]
+	var parts: Array = []
+	for p in l["order"]:
+		match p:
+			"floor": parts.append("FLOOR SIGN")
+			"note": parts.append(str(l["note"]))
+			"breakers": parts.append("%s BREAKERS ON" % BUS[l["count"]])
+	return "LIFT OVERRIDE:  " + "  ·  ".join(parts)
+
+## The code as the van works it out once the agent has read out the floor sign and the breakers.
+## breakers = [{num, tag, on}, ...] as the agent sees them.
+static func code_from(pv: Dictionary, floor_n: int, breakers: Array) -> Array:
+	var l: Dictionary = pv["lift"]
+	var n := 0
+	for b in breakers:
+		if b["tag"] == l["count"] and b["on"]:
+			n += 1
+	var c: Array = []
+	for p in l["order"]:
+		c.append({"floor": floor_n, "note": l["note"], "breakers": n}[p])
+	return c
+
+# ---------------------------------------------------------------- agent-side helpers (agent_view only)
+static func breaker_text(av: Dictionary) -> String:
+	var a: Array = []
+	for b in av["lift"]["breakers"]:
+		a.append("%d%s %s" % [b["num"], b["tag"], "ON" if b["on"] else "off"])
+	return "  ".join(a)
+
+func serial_of(n: int) -> String:
+	return agent_view["vents"]["serials"][n - 1]
+
 func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
 	for i in range(a.size() - 1, 0, -1):
 		var j := rng.randi() % (i + 1)
