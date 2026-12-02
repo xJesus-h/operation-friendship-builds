@@ -106,6 +106,21 @@ the test hang instead of failing.
 5. Later, only when Tyrone says: van operator build join (nine-vent map with pressure/steam/fault log,
    cameras, elevator hack, door/mosaic), Mission 2.
 
+## V6 co-op (branch v6-coop, 3 Dec 2026) — DONE, not yet played by humans
+- Every beat needs both players. `door_data.gd` deals agent_view (physical) / partner_view (data) for all beats:
+  vents (serials stencilled in the room vs telemetry by serial only, 3 extra lines from other rooms, one a
+  lookalike twin of the burst serial; steam hides the burst vent), lift (floor sign + 12 tagged breakers inside
+  vs sticky note: digit order, the van's digit, which tag to count; the van keys the code, then keeps the lift
+  brake in the green while the agent crawls — the route past the duct freezes when it slips), door (16 plates,
+  two lookalike families of 8, shuffled + randomly turned; wrong plate restarts the sequence, −10 s), mosaic
+  (one of 8 pictures, 4×3 frame, 6 random empty holes; the van has the picture + glyph key).
+- `game.gd` is the host and the only judge: `van_request()` (digit / hold / ping / call / restart), `snapshot()`.
+- `net.gd` (ENet, port 24680): partner_view + 10 Hz snapshots to the van, requests to the host.
+- Menu: AGENT host (shows LAN IP) / VAN join (IP field) / solo agent (`partner_bot.gd`, acts only via
+  `van_request`) / solo van (`sim_agent.gd` + hidden local host). CLI: `-- --host`, `-- --join=IP`, `-- --van`.
+- Tests: `--poc-test` (agent, 142), `--van-test` (solo van, 99), `--net-test` (host + van over ENet in one
+  process, 35). Sound cues are still caption placeholders; PING is 3 per side per run.
+
 ## Open questions with Tyrone
 - Should each of the nine vents also get a spoken radio name? (`vent_info` has room for a `name` field.)
 - Repo access for Muse: invite her account or make the builds repo public?
