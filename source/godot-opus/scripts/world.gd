@@ -400,20 +400,27 @@ func build() -> void:
 	jammed_bar.rotation.x = 0.5
 	jammed_bar.visible = false
 
-	# the living door: stone slab, glyph blocks, circuit veins, 16 cold metal plates
+	# the living door: Meshy model (stone slab if it fails to load), 16 cold metal plates
 	living_door = Node3D.new()
 	living_door.position = Vector3(23.85, 1.4, 0)
 	add_child(living_door)
-	hero(box(Vector3.ZERO, Vector3(0.3, 2.8, 3.4), Color(0.45, 0.42, 0.36), true, 0.0, living_door))
+	var plate_x := -0.29   # just in front of the model's front face (local x = -0.25)
+	var door_ps: PackedScene = load("res://art/meshy/door/living_door.glb")
+	if door_ps:
+		# model AABB 1.76 x 1.90 x 1.06, front +Z -> 3.4 wide, floor to 2.95 (ceiling at 3.0), 0.5 deep, front to -X
+		var dm: Node3D = door_ps.instantiate()
+		dm.position = Vector3(0, 0.075, 0)   # 0.95 * 2.95 / 1.9 - 1.4: model bottom on the floor
+		dm.rotation.y = -PI / 2
+		dm.scale = Vector3(3.4 / 1.76, 2.95 / 1.9, 0.5 / 1.06)
+		living_door.add_child(dm)
+		_toon_tex(dm, HERO_GROW)
+	else:
+		plate_x = -0.17
+		hero(box(Vector3.ZERO, Vector3(0.3, 2.8, 3.4), Color(0.45, 0.42, 0.36), true, 0.0, living_door))
 	for i in 16:
 		@warning_ignore("integer_division")
-		var pp := Vector3(-0.17, 0.75 - (i / 4) * 0.45, -0.75 + (i % 4) * 0.5)
+		var pp := Vector3(plate_x, 0.75 - (i / 4) * 0.45, -0.75 + (i % 4) * 0.5)
 		plates.append(box(pp, Vector3(0.06, 0.38, 0.38), Color(0.55, 0.6, 0.66), true, 0.0, living_door))
-	for i in 6:
-		box(Vector3(-0.16, -1.1 + (i % 2) * 0.2, -1.4 + i * 0.56), Vector3(0.04, 0.12, 0.3), Color(0.3, 0.27, 0.22), false, 0.0, living_door)
-	for z in [-1.3, -0.25, 0.25, 1.3]:
-		box(Vector3(-0.16, 0, z), Vector3(0.02, 2.6, 0.03), Color(0.2, 0.95, 0.9), false, 2.5, living_door)
-	box(Vector3(-0.16, 0.95, 0), Vector3(0.02, 0.03, 3.0), Color(0.2, 0.95, 0.9), false, 2.5, living_door)
 	door_light = light(Vector3(23.0, 1.5, 0), Color(0.2, 0.9, 0.85), 2.0, 8)
 	_dress()
 	white_light = light(Vector3(23.2, 1.5, 0), Color(1, 1, 1), 0.0, 14)
@@ -607,6 +614,25 @@ func _toonify(n: Node, grow: float, grade := false) -> void:
 			mi.set_surface_override_material(si, m)
 	for c in n.get_children():
 		_toonify(c, grow, grade)
+
+## Textured models (Meshy): toon + outline like _toonify, but keep the albedo/emission textures.
+func _toon_tex(n: Node, grow: float) -> void:
+	if n is MeshInstance3D:
+		var mi: MeshInstance3D = n
+		for si in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(si) as BaseMaterial3D
+			if src == null:
+				continue
+			var m := mat(src.albedo_color, true)
+			m.albedo_texture = src.albedo_texture
+			m.emission_enabled = src.emission_enabled
+			m.emission = src.emission
+			m.emission_texture = src.emission_texture
+			m.emission_energy_multiplier = src.emission_energy_multiplier
+			m.next_pass.grow_amount = grow
+			mi.set_surface_override_material(si, m)
+	for c in n.get_children():
+		_toon_tex(c, grow)
 
 ## Fire: flames flicker in scale (same wobble as the pours), embers rise and loop.
 func animate_fire(t: float) -> void:
