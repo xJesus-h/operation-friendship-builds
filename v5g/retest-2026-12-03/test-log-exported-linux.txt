@@ -1,0 +1,135 @@
+Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
+
+--- 1. skeleton
+PASS  starts in cold open, timer 5:00
+PASS  world has pipe, 9 vents, elevator, side door, living door with 16 plates
+PASS  HUD partner tag + wake line
+PASS  two hands on the camera
+PASS  timer does not run during cold open
+PASS  cold open skippable -> pipe objective
+--- 2. pipe + vents
+PASS  pinned under pipe: cannot walk
+PASS  water pours from the burst main and the level rises
+PASS  holding E 1.5 s: ring fills, pipe not lifted yet
+PASS  releasing E resets the hold
+PASS  hold E 3 s lifts the pipe
+PASS  camera rises to eye height
+PASS  WASD moves and the wall stops the agent
+PASS  9 vents, each a unique colour + shape pair (and number 1-9)
+PASS  burst vent 9: water pours out of it
+PASS  partner calls the burst vent: number, colour, shape
+PASS  wrong vent (key): -5 s, smoke puff
+PASS  wrong vent partner line
+PASS  second wrong vent: -5 s
+PASS  wrong vent: water surges higher
+PASS  burst vent shut: +30 s, on to elevator
+PASS  right vent partner line
+PASS  sprinklers + pouring stop, water drops
+--- 3. elevator + crowbar
+PASS  elevator partner line said
+PASS  E far from the side door does nothing
+PASS  dawdling: hack stalls, elevator groans lower
+PASS  side door prompt
+PASS  side door opens
+PASS  machinery room only reachable through the open side door
+PASS  V3: crowbar cannot be taken without doing the route
+--- 3b. V3 crowbar route: crouch, jump, shimmy
+PASS  partner: crawl line
+PASS  prompt: Crouch — hold C
+PASS  standing: blocked at the crawlspace
+PASS  hold C: crouched, camera + hands low
+PASS  crouched: through the duct, and slower
+PASS  letting go of C in the duct: can't stand, can't move, prompt shows
+PASS  out of the duct: stand, partner says jump
+PASS  walking into the pipe: blocked (no jump, no damage)
+PASS  late jump: stumble, −3 s, back to run-up, no death
+PASS  Space in gameplay = jump (not skip)
+PASS  hands out mid-jump
+PASS  jump clears the pipe
+PASS  can't walk straight through the gap
+PASS  partner: shimmy line + prompt
+PASS  shimmy: back to the wall, hands on the wall
+PASS  shimmy: W does nothing, only A / D
+PASS  D: shimmy all the way to the alcove (slow)
+PASS  route doable in under 45 s (took 15.5 s)
+PASS  crowbar prompt
+PASS  crowbar taken, in hand
+PASS  partner: jam it in line
+PASS  crowbar pries the hatch: back into the corridor
+PASS  holding E 1 s: hack bar on step 3, not jammed yet
+PASS  hold E 2 s jams the elevator -> GET TO THE DOOR
+PASS  elevator stage: +30 s
+PASS  banging partner line
+--- 4. living door
+PASS  door partner line on approach
+PASS  E touches the door: plate close-up opens
+PASS  all 16 symbols on the door (4 x 4), no sun, no cogs
+PASS  6-step sequence of distinct symbols
+PASS  sequence is randomised per run (20 different in 20 deals)
+PASS  call-outs warn about each symbol's lookalike
+PASS  agent/partner data kept split
+PASS  partner calls the first four symbols
+PASS  wrong symbol on step 1: -10 s, still step 1
+PASS  wrong-symbol partner line
+PASS  two right symbols -> step 3
+PASS  call-out advances: on step 3 partner names symbol 3, not symbol 1
+PASS  wrong symbol on step 3 resets ONLY that step (not the puzzle)
+PASS  call-out loops; progress kept
+PASS  after a loop the partner still calls the step you are on (playtest bug 1)
+PASS  door still shut before step 3
+PASS  door still shut before step 4
+PASS  door still shut before step 5
+PASS  door still shut before step 6
+PASS  step 6: partner calls the 6th symbol, not the 1st
+PASS  6 symbols in order: door opens, +30 s
+PASS  white light, mosaic shown
+--- 5. mosaic (co-op: agent has the frame, partner has the key) + white out
+PASS  agent sees 6 face-down pieces (glyphs only); partner holds the glyph key
+PASS  agent reads the glyph; partner names the picture part
+PASS  partner never says where it goes (only the agent sees the frame)
+PASS  wrong slot: refused, -5 s
+PASS  partner 'NO' line
+PASS  right slot: partner confirms, piece locks
+PASS  mosaic not complete with 1 pieces
+PASS  mosaic not complete with 2 pieces
+PASS  mosaic not complete with 3 piecERROR: Parameter "material" is null.
+   at: material_get_instance_shader_parameters (servers/rendering/dummy/storage/material_storage.cpp:264)
+es
+PASS  mosaic not complete with 4 pieces
+PASS  mosaic not complete with 5 pieces
+PASS  6 pieces placed -> white out
+PASS  screen fully white, silent beat (no text yet)
+PASS  text: LAST WEEK
+PASS  MISSION 1 COMPLETE — time remaining + Press R to play again
+PASS  timer frozen after the mosaic
+    (finished with 4:33 on the clock)
+--- 6. restart, timer 0:00 = fail, R restarts
+PASS  R after complete: fresh mission
+PASS  R mid-mission does nothing
+PASS  0.5 s left: still playing
+PASS  timer 0:00 = mission failed
+PASS  fail screen: TRY AGAIN (R)
+PASS  no actions after failing
+PASS  R after fail: restarts at 5:00
+--- 7. water risk: stay pinned and you drown
+PASS  15 s pinned: water near your face, screen tints
+PASS  partner warns: lift the pipe
+PASS  breath starts to go
+PASS  never lifting the pipe = drowned
+PASS  standing up buys time: 30 s on your feet, still breathing
+--- 8. V5 real-time intro (same room, same models) -> gameplay handover
+PASS  boot: cutscene state, camera pinned, partner silent
+PASS  real-time intro: soldier model (16 joints) in the room, cutscene camera on, first-person hands hidden
+PASS  before the burst: pipe still up in the ceiling, no water pouring
+PASS  timer and water frozen during the cutscene
+PASS  no gameplay input during the cutscene
+PASS  any key skips: straight to PIPE, partner's first line
+PASS  handover frame: pinned at the pipe, hands on it
+PASS  timer starts at the handover
+PASS  agent at POS_START
+PASS  intro still playing at 9.5 s: pipe has come down on him, water pouring
+PASS  intro camera has glided into the first-person spot (0.03 m away)
+PASS  intro end hands over to PIPE, timer starts at 5:00
+PASS  handover: first-person camera, body model hidden, hands back
+PASS  after the intro: clock running, water rising
+FABLE TEST: ALL PASS
