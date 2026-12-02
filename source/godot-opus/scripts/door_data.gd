@@ -9,10 +9,10 @@ extends RefCounted
 ##             van:   pressure/steam telemetry listed ONLY by serial (12 lines: 9 here + 3 in other rooms)
 ##   ELEVATOR  agent: the floor sign + the breaker panel (tags + ON/OFF)
 ##             van:   the sticky note (one digit, the digit ORDER and which breaker tag to count)
-##   DOOR      agent: 20 plates from a pool of 40 (5 families, one-feature lookalikes), shuffled + each one rotated
-##             van:   the 6-symbol order on the door CCTV (upright)
-##   MOSAIC    agent: the frame (one of 8 pictures, 6 random holes) + 6 face-down pieces (glyph backs)
-##             van:   the finished picture + which glyph goes in which hole
+##   DOOR      agent: the ring lock, 4 dials x 5 of the 20 dealt symbols (pool of 40, 5 families), turning
+##             van:   one target symbol per dial for each of the 4 syncs (upright)
+##   MOSAIC    agent: the frame (one of 8 pictures, 10 random holes) + 10 pieces, each showing a door symbol
+##             van:   the finished picture + which symbol goes in which hole
 
 ## 40 door symbols in 5 families (id prefix before the first "_"); 20 are dealt onto the wall.
 ## name = what the solo bot calls it; decoy = a one-feature neighbour it warns about ("— not X").
@@ -60,25 +60,22 @@ const SYMBOLS := {
 }
 const FAMILIES := ["bird", "serpent", "grey", "capybara", "alien"]
 const PLATE_COUNT := 20
-const SEQ_LEN := 6
+## THE RING LOCK: 4 dials x 5 wedges hold the 20 dealt symbols. The van sees one target per dial;
+## the agent turns each dial until its target sits under the pointer, then pulls the lever (a SYNC).
+## After every sync the 20 symbols reshuffle across the dials and the dials spin. 4 syncs open the door.
+const DIALS := 4
+const WEDGES := 5
+const SYNCS := 4
 
-## Mosaic piece backs. Pairs share a colour so the agent has to describe the SHAPE.
-const GLYPHS := {
-	"tri_red": "red triangle", "dia_red": "red diamond",
-	"circle_blue": "blue circle", "ring_blue": "blue ring",
-	"square_green": "green square", "cross_green": "green cross",
-	"star_yellow": "yellow star", "arrow_yellow": "yellow arrow",
-	"wave_purple": "purple wave", "zig_purple": "purple zigzag",
-}
-## Mosaic frame: 4 x 3 cells (slot = row * 4 + col). 6 random cells are holes each run.
+## Mosaic frame: 4 x 3 cells (slot = row * 4 + col). 10 random cells are holes; each piece is a door symbol.
 const COLS := 4
 const ROWS := 3
 const SLOTS := 12
-const HOLES := 6
+const HOLES := 10
 ## The 8 mosaic pictures (drawn by symbol_plate.draw_picture). One is picked per run.
 const PICTURES := ["The Watcher", "Twin Moons", "The Landing", "Star Serpent", "The Offering",
 	"Eye Pyramid", "Comet Rain", "The Council"]
-const PIECE_NAMES := ["A", "B", "C", "D", "E", "F"]
+const PIECE_NAMES := ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
 const ROW_NAMES := ["top", "middle", "bottom"]
 const COL_NAMES := ["1st", "2nd", "3rd", "4th"]
 
@@ -110,50 +107,60 @@ static func slot_text(slot: int) -> String:
 
 ## burst > 0 forces the burst vent number (tests); otherwise random.
 func deal(rng: RandomNumberGenerator, burst := 0) -> void:
+	# the 20 symbols: start at 4 per family, 3 random moves; every family 2..6, grey + alien never below 4
+	var counts := {}
+	for f: String in FAMILIES:
+		counts[f] = 4
+	var moves := 0
+	while moves < 3:
+		var src: String = FAMILIES[rng.randi() % FAMILIES.size()]
+		var dst: String = FAMILIES[rng.randi() % FAMILIES.size()]
+		var low := 4 if src in ["grey", "alien"] else 2
+		if src == dst or counts[src] <= low or counts[dst] >= 6:
+			continue
+		counts[src] -= 1
+		counts[dst] += 1
+		moves += 1
 	var plates: Array = []
-	var seq: Array = []
-	while seq.size() < SEQ_LEN:      # redo the pick until 6 plates have their decoy on the wall too
-		var counts := {}
-		for f: String in FAMILIES:
-			counts[f] = 4
-		var moves := 0
-		while moves < 3:
-			var src: String = FAMILIES[rng.randi() % FAMILIES.size()]
-			var dst: String = FAMILIES[rng.randi() % FAMILIES.size()]
-			var low := 4 if src in ["grey", "alien"] else 2      # both alien kinds never drop below 4
-			if src == dst or counts[src] <= low or counts[dst] >= 6:
-				continue
-			counts[src] -= 1
-			counts[dst] += 1
-			moves += 1
-		plates = []
-		for f: String in FAMILIES:
-			var fam: Array = SYMBOLS.keys().filter(func(id: String): return id.get_slice("_", 0) == f)
-			_shuffle(fam, rng)
-			plates.append_array(fam.slice(0, counts[f]))
-		_shuffle(plates, rng)
-		seq = plates.filter(func(id: String): return plates.has(SYMBOLS[id]["decoy"]))
-		_shuffle(seq, rng)
-		seq = seq.slice(0, SEQ_LEN)
-	var rot: Array = []
-	for i in PLATE_COUNT:
-		rot.append(rng.randf_range(0.0, TAU))      # every plate sits at a random angle
-	# mosaic: one of 8 pictures, 6 random holes, 6 of the 10 glyphs, one per hole
+	for f: String in FAMILIES:
+		var fam: Array = SYMBOLS.keys().filter(func(id: String): return id.get_slice("_", 0) == f)
+		_shuffle(fam, rng)
+		plates.append_array(fam.slice(0, counts[f]))
+	_shuffle(plates, rng)
+	# ring lock: per sync, the 20 symbols split across the 4 dials, a start position per dial
+	# (never already on target) and one target per dial
+	var rounds: Array = []
+	var targets: Array = []
+	for r in SYNCS:
+		var mix: Array = plates.duplicate()
+		_shuffle(mix, rng)
+		var dials: Array = []
+		var start: Array = []
+		var tgt: Array = []
+		for i in DIALS:
+			var d: Array = mix.slice(i * WEDGES, (i + 1) * WEDGES)
+			var t := rng.randi() % WEDGES
+			dials.append(d)
+			tgt.append(d[t])
+			start.append((t + 1 + rng.randi() % (WEDGES - 1)) % WEDGES)
+		rounds.append({"dials": dials, "start": start})
+		targets.append(tgt)
+	# mosaic: one of 8 pictures, 10 random holes, 10 of the 20 symbols as the pieces, one per hole
 	var picture := rng.randi() % PICTURES.size()
 	var cells: Array = range(SLOTS)
 	_shuffle(cells, rng)
 	var holes: Array = cells.slice(0, HOLES)
 	holes.sort()
-	var glyphs: Array = GLYPHS.keys()
-	_shuffle(glyphs, rng)
-	glyphs = glyphs.slice(0, HOLES)
+	var pieces: Array = plates.duplicate()
+	_shuffle(pieces, rng)
+	pieces = pieces.slice(0, HOLES)
 	var key := {}
 	for i in HOLES:
-		key[glyphs[i]] = holes[i]
-	var tray: Array = glyphs.duplicate()
+		key[pieces[i]] = holes[i]
+	var tray: Array = pieces.duplicate()
 	_shuffle(tray, rng)
-	agent_view = {"plates": plates, "rot": rot, "tray": tray, "holes": holes, "picture": picture}
-	partner_view = {"sequence": seq, "piece_key": key, "picture": picture}
+	agent_view = {"plates": plates, "rounds": rounds, "tray": tray, "holes": holes, "picture": picture}
+	partner_view = {"targets": targets, "piece_key": key, "picture": picture}
 	_deal_vents(rng, burst)
 	_deal_lift(rng)
 
@@ -273,8 +280,20 @@ func code() -> Array:
 	return c
 
 # ---------------------------------------------------------------- door + mosaic
-func check_plate(step: int, plate_idx: int) -> bool:
-	return agent_view["plates"][plate_idx] == partner_view["sequence"][step]
+## Host rule: in sync round r, is every dial turned so its target sits under the pointer?
+func check_sync(r: int, pos: Array) -> bool:
+	for i in DIALS:
+		if agent_view["rounds"][r]["dials"][i][pos[i]] != partner_view["targets"][r][i]:
+			return false
+	return true
+
+## Which dials are wrong (host only; the agent hears only how many).
+func wrong_dials(r: int, pos: Array) -> int:
+	var n := 0
+	for i in DIALS:
+		if agent_view["rounds"][r]["dials"][i][pos[i]] != partner_view["targets"][r][i]:
+			n += 1
+	return n
 
 ## Host-side rule: does the piece the agent holds belong in this slot?
 func check_mosaic(piece: int, slot: int) -> bool:
