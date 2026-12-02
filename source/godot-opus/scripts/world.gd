@@ -405,25 +405,29 @@ func build() -> void:
 	living_door = Node3D.new()
 	living_door.position = Vector3(23.85, 1.4, 0)
 	add_child(living_door)
-	var plate_x := -0.09   # just in front of the slab face (local x = -0.05)
-	var stone := Color(0.55, 0.54, 0.5)
-	var dark := Color(0.38, 0.37, 0.34)
+	var stone := Color(0.56, 0.56, 0.55)
+	var dark := Color(0.36, 0.36, 0.36)
 	var teal := Color(0.2, 0.95, 0.9)
 	# static concrete frame (world space, stays put when the slab opens): z -2..2, y 0..3, backs at x = 24
-	for i in 3:   # corbelled jambs, stepping out towards the walls
-		var d := 0.3 + i * 0.12
+	for i in 5:   # corbelled jambs, stepping out towards the walls, a teal groove on each step
+		var d := 0.3 + i * 0.06
 		for s in [-1.0, 1.0]:
-			hero(box(Vector3(24.0 - d / 2, 1.3, s * (1.25 + i * 0.3)), Vector3(d, 2.6, 0.3), dark if i % 2 else stone, true))
+			hero(box(Vector3(24.0 - d / 2, 1.3, s * (1.19 + i * 0.18)), Vector3(d, 2.6, 0.18), dark if i % 2 else stone, true))
+			box(Vector3(24.0 - d, 1.3, s * (1.125 + i * 0.18)), Vector3(0.01, 2.6, 0.015), teal, false, 2.0)
 	hero(box(Vector3(23.55, 2.8, 0), Vector3(0.3, 0.4, 4.0), stone, true))   # lintel; the slab + plates slide up behind it (x > 23.7)
-	for i in 3:   # stepped crest on the lintel face
-		var d := 0.06 + i * 0.05
-		hero(box(Vector3(23.4 - d / 2, 2.665 + i * 0.13, 0), Vector3(d, 0.13, 3.0 - i * 0.8), stone if i % 2 else dark, true))
-	for s in [-1.0, 1.0]:   # carved glyph blocks: lintel ends + down the outer jambs
-		box(Vector3(23.38, 2.8, s * 1.75), Vector3(0.04, 0.26, 0.3), dark, true)
-		box(Vector3(23.35, 2.8, s * 1.75), Vector3(0.02, 0.1, 0.14), stone, true)
-		for k in 4:
-			box(Vector3(23.44, 0.6 + k * 0.5, s * 1.85), Vector3(0.04, 0.3, 0.2), dark, true)
-			box(Vector3(23.41, 0.6 + k * 0.5, s * 1.85), Vector3(0.02, 0.1, 0.1), stone, true)
+	box(Vector3(23.39, 2.8, 0), Vector3(0.02, 0.32, 3.8), dark, true)   # sunk band on the lintel face
+	box(Vector3(23.4, 2.62, 0), Vector3(0.01, 0.015, 3.8), teal, false, 2.0)
+	for u in 9:   # step-fret (greca): three stairs + a hook per unit, [z, y, w, h] from the unit's corner
+		for r in [[0.04, 0.04, 0.08, 0.08], [0.12, 0.08, 0.08, 0.16], [0.2, 0.12, 0.08, 0.24], [0.3, 0.22, 0.12, 0.04], [0.34, 0.15, 0.04, 0.1]]:
+			box(Vector3(23.365, 2.68 + r[1], -1.78 + u * 0.4 + r[0]), Vector3(0.03, r[3], r[2]), stone, true)
+	for s in [-1.0, 1.0]:   # rows of carved glyph blocks down two of the jamb steps
+		for j in [2, 4]:
+			for k in 7:
+				box(Vector3(23.69 - j * 0.06, 0.55 + k * 0.3, s * (1.19 + j * 0.18)), Vector3(0.02, 0.2, 0.1), dark, true)
+				box(Vector3(23.675 - j * 0.06, 0.55 + k * 0.3, s * (1.19 + j * 0.18)), Vector3(0.02, 0.07, 0.05), stone, true)
+	for i in 3:   # stepped base plinth in front of the slab (slab rises behind it)
+		var d := 0.14 + i * 0.13
+		hero(box(Vector3(23.8 - d / 2, 0.18 - i * 0.06, 0), Vector3(d, 0.36 - i * 0.12, 3.3 + i * 0.3), stone if i % 2 else dark, true))
 	# moving slab (under living_door), edges tucked into the jambs
 	hero(box(Vector3(0.05, -0.1, 0), Vector3(0.2, 2.6, 2.24), stone, true, 0.0, living_door))
 	for k in 8:   # ring relief above the plates, glowing core
@@ -434,11 +438,12 @@ func build() -> void:
 		box(Vector3(-0.055, 0.9, s * 0.61), Vector3(0.02, 0.04, 0.82), teal, false, 2.5, living_door)
 		box(Vector3(-0.055, -0.09, s * 1.02), Vector3(0.02, 2.02, 0.04), teal, false, 2.5, living_door)
 	box(Vector3(-0.055, -1.08, 0), Vector3(0.02, 0.04, 2.08), teal, false, 2.5, living_door)   # groove under the plates
-	for i in 16:
+	box(Vector3(-0.051, -0.18, 0), Vector3(0.002, 1.7, 1.94), dark, false, 0.0, living_door)   # recessed panel behind the plate grid
+	for i in 16:   # flush inlays, all on one plane; no outline pass (its hull would stick out)
 		@warning_ignore("integer_division")
-		var pp := Vector3(plate_x, 0.45 - (i / 4) * 0.42, -0.75 + (i % 4) * 0.5)
-		plates.append(box(pp, Vector3(0.06, 0.36, 0.36), Color(0.55, 0.6, 0.66), true, 0.0, living_door))
-	door_light = light(Vector3(23.0, 1.5, 0), Color(0.2, 0.9, 0.85), 2.0, 8)
+		var pp := Vector3(-0.053, 0.45 - (i / 4) * 0.42, -0.75 + (i % 4) * 0.5)
+		plates.append(box(pp, Vector3(0.004, 0.36, 0.36), Color(0.55, 0.6, 0.66), false, 0.0, living_door))
+	door_light = light(Vector3(23.0, 1.5, 0), Color(0.7, 0.85, 0.85), 1.0, 8)
 	_dress()
 	white_light = light(Vector3(23.2, 1.5, 0), Color(1, 1, 1), 0.0, 14)
 
@@ -448,9 +453,9 @@ func plate_glyphs(ids: Array, rots: Array) -> void:
 		var tex: Texture2D = load("res://art/symbols/%s.svg" % [ids[i]])
 		var sp := Sprite3D.new()
 		sp.texture = tex
-		sp.pixel_size = 0.3 / tex.get_width()
+		sp.pixel_size = 0.36 / sqrt(2.0) / tex.get_width()   # fits inside the inlay at any turn
 		sp.shaded = false   # keep the approved teal-on-dark glyph colours
-		sp.position.x = -0.035
+		sp.position.x = -0.004   # 2 mm in front of the plate face
 		# face -X; roll negated so it turns clockwise like the HUD panel
 		sp.rotation = Vector3(0, -PI / 2, -float(rots[i]))
 		plates[i].add_child(sp)
