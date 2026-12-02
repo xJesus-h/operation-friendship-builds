@@ -35,6 +35,7 @@ func _init() -> void:
 	ws.inbound_buffer_size = MAX_MSG + 1024
 	ws.outbound_buffer_size = MAX_MSG + 1024
 	ws.max_queued_packets = 8192
+	ws.heartbeat_interval = 5.0     # idle lobby / receive-only guest: keeps NAT open and lets TCP notice a dead link
 
 ## Open a room on the relay (this side = peer 1). Watch room_ready / failed.
 func host(url: String) -> Error:
