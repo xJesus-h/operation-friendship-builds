@@ -88,7 +88,7 @@ const POUR_POINTS := [Vector3(3.4, 0, 0.0), Vector3(4.4, 0, -1.2), Vector3(6.4, 
 func wall_mat(col: Color, streaks := true, tex := "wall") -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = WallShader
-	m.set_shader_parameter("base", col)
+	m.set_shader_parameter("base", soldier_grade(col))
 	m.set_shader_parameter("streaks", 1.0 if streaks else 0.0)
 	m.set_shader_parameter("paint", TEX[tex])
 	return m
@@ -172,7 +172,10 @@ func build() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.02, 0.02, 0.04)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.4, 0.55, 0.65)
+	env.ambient_light_color = Color(0.5, 0.52, 0.47)   # neutral-khaki, matches the Meshy soldier
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 0.85
+	env.adjustment_contrast = 1.08
 	env.ambient_light_energy = 0.7
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.12, 0.11, 0.11)
@@ -547,12 +550,18 @@ func prop(name: String, pos: Vector3, rot_y := 0.0, parent: Node3D = null, grow 
 	n.position = pos
 	n.rotation.y = rot_y
 	(parent if parent else self).add_child(n)
-	_toonify(n, grow)
+	_toonify(n, grow, not name.begins_with("vent"))   # vents keep their gameplay colours
 	return n
+
+## Art theme matched to the Meshy soldier: pull a flat colour halfway to a muted olive/khaki of the same brightness.
+static func soldier_grade(col: Color, k := 0.5) -> Color:
+	var l := col.get_luminance()
+	var olive := Color(l * 1.08, l * 1.05, l * 0.86, col.a)
+	return col.lerp(olive, k)
 
 const NO_OUTLINE := ["vent_text", "rust", "streak", "slit", "grime", "worn", "label", "door_line", "t1", "t2", "t3", "gash", "dent"]
 
-func _toonify(n: Node, grow: float) -> void:
+func _toonify(n: Node, grow: float, grade := false) -> void:
 	if n is MeshInstance3D:
 		var mi: MeshInstance3D = n
 		var outline := true
@@ -568,6 +577,8 @@ func _toonify(n: Node, grow: float) -> void:
 				nm = src.resource_name
 			if nm == "stencil":
 				col = Color(0.82, 0.88, 0.95)     # pale stencil so VENT 1/2/3 reads on the painted duct
+			if grade and not "glow" in nm:
+				col = soldier_grade(col)
 			var m := mat(col, outline, 3.0 if "glow" in nm else 0.0)
 			if PROP_TEX.has(nm):   # paint it with the cutscene's artwork; keep the black outline pass
 				var pt: Array = PROP_TEX[nm]
@@ -585,7 +596,7 @@ func _toonify(n: Node, grow: float) -> void:
 				m.next_pass.grow_amount = grow
 			mi.set_surface_override_material(si, m)
 	for c in n.get_children():
-		_toonify(c, grow)
+		_toonify(c, grow, grade)
 
 ## Fire: flames flicker in scale (same wobble as the pours), embers rise and loop.
 func animate_fire(t: float) -> void:

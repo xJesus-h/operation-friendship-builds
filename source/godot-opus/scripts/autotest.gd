@@ -404,8 +404,8 @@ func run(boot: Node) -> void:
 	g = boot.game
 	g.start_cutscene(false)
 	ok(g.state == S.CUTSCENE and near(g.cam.position.y, Game.EYE_PINNED) and g.hud.dialog_lbl.text == "", "boot: cutscene state, camera pinned, partner silent")
-	ok(g.cut.body.visible and g.cut.cam.current and g.cut.joints.size() == 16 and not g.hands.visible,
-		"real-time intro: soldier model (16 joints) in the room, cutscene camera on, first-person hands hidden")
+	ok(g.cut.body.visible and g.cut.cam.current and g.cut.skel.get_bone_count() == 66 and g.cut.bones.size() == 9 and not g.hands.visible,
+		"real-time intro: Meshy soldier (66-bone rig, 9 posed bones) in the room, cutscene camera on, first-person hands hidden")
 	adv(2.0)
 	ok(g.world.pipe.position.y > World.PIPE_POS.y + 1.5 and not g.world.pours[0].visible, "before the burst: pipe still up in the ceiling, no water pouring")
 	adv(5.0)
