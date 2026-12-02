@@ -36,9 +36,9 @@ func build() -> void:
 	_rect(Rect2(0, 596, 1280, 124), Color(0, 0, 0, 0.55))
 	timer_lbl = _lbl(Rect2(540, 10, 200, 50), 40, HORIZONTAL_ALIGNMENT_CENTER)
 	obj_lbl = _lbl(Rect2(24, 14, 500, 60), 22, HORIZONTAL_ALIGNMENT_LEFT, Color(1, 0.9, 0.3))
-	hack_lbl = _lbl(Rect2(390, 62, 500, 30), 18, HORIZONTAL_ALIGNMENT_CENTER, Color(0.5, 1, 0.9))
+	hack_lbl = _lbl(Rect2(760, 18, 500, 30), 18, HORIZONTAL_ALIGNMENT_CENTER, Color(0.5, 1, 0.9))
 	hack_bar = ProgressBar.new()
-	hack_bar.position = Vector2(490, 92)
+	hack_bar.position = Vector2(860, 50)
 	hack_bar.size = Vector2(300, 14)
 	hack_bar.max_value = 3.0
 	hack_bar.show_percentage = false

@@ -672,20 +672,35 @@ func stencil_serials(serials: Array) -> void:
 ## Steam pours from all nine vents, so the agent can't see which one is the burst main's.
 ## The water itself now falls from the split main (pour 0 moved off the vents).
 func vent_steam() -> void:
+	# soft round puffs (radial-gradient texture), two per vent, instead of flat slabs
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.45, Color(1, 1, 1, 0.55))
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(0.5, 0.0)
+	tex.width = 128
+	tex.height = 128
 	for i in vent_info.size():
-		var q := MeshInstance3D.new()
-		var qm := QuadMesh.new()
-		qm.size = Vector2(1.1, 1.5)
-		q.mesh = qm
-		var sm := StandardMaterial3D.new()
-		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		sm.albedo_color = Color(0.85, 0.88, 0.9, 0.55)
-		sm.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
-		q.material_override = sm
-		q.position = vent_info[i]["pos"] + Vector3(0, -0.85, 0)
-		add_child(q)
-		steam.append(q)
+		for k in 2:
+			var q := MeshInstance3D.new()
+			var qm := QuadMesh.new()
+			qm.size = Vector2(1.3, 1.3) if k == 0 else Vector2(0.95, 1.1)
+			q.mesh = qm
+			var sm := StandardMaterial3D.new()
+			sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			sm.albedo_texture = tex
+			sm.albedo_color = Color(0.82, 0.88, 0.9, 0.55)
+			sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+			q.material_override = sm
+			q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			q.position = vent_info[i]["pos"] + (Vector3(0, -0.6, 0) if k == 0 else Vector3(0.15, -1.05, 0.1))
+			add_child(q)
+			steam.append(q)
 	var p := Vector3(4.4, 0, 0.2)       # straight down from the split in the main
 	pours[0].position = Vector3(p.x, pours[0].position.y, p.z)
 	for j in 4:
@@ -697,7 +712,7 @@ func vent_steam() -> void:
 func animate_steam(t: float, thin: bool) -> void:
 	for i in steam.size():
 		var q: MeshInstance3D = steam[i]
-		q.material_override.albedo_color.a = (0.18 if thin else 0.5) + sin(t * 2.0 + i * 1.3) * 0.06
+		q.material_override.albedo_color.a = (0.22 if thin else 0.7) + sin(t * 2.0 + i * 1.3) * 0.08
 		q.scale = Vector3.ONE * (1.0 + sin(t * 1.4 + i) * 0.08)
 
 ## Floor sign by the lift: one digit of the lift code (the van can't see it).

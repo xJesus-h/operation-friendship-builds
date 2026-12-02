@@ -99,7 +99,7 @@ func run(boot: Node) -> void:
 	ok(g.world.vent_info.size() == 9 and ids.size() == 9, "9 vents, each a unique colour + shape pair (and number 1-9)")
 	# V6 water split: agent sees serials (physical), van sees telemetry by serial only (data)
 	var bp: Vector3 = g.world.vent_info[g.vent_correct - 1]["pos"]
-	ok(g.vent_correct >= 1 and g.vent_correct <= 9 and g.world.steam.size() == 9
+	ok(g.vent_correct >= 1 and g.vent_correct <= 9 and g.world.steam.size() == 18
 		and Vector2(g.world.pours[0].position.x - bp.x, g.world.pours[0].position.z - bp.z).length() > 0.3,
 		"V6: burst vent hidden — steam on all 9 vents, water falls from the main, not from the burst vent")
 	var serials: Array = g.door.agent_view["vents"]["serials"]
