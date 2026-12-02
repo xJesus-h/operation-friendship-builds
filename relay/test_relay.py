@@ -18,11 +18,12 @@ import of_relay  # noqa: E402
 class Client:
     """Minimal RFC 6455 client: masked frames, text / binary / ping / close."""
 
-    def __init__(self, port):
+    def __init__(self, port, xff=None):
         self.s = socket.create_connection(("127.0.0.1", port), timeout=5)
         key = base64.b64encode(os.urandom(16)).decode()
         self.s.sendall(("GET /of-relay HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                        "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % key).encode())
+                        "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n%s\r\n"
+                        % (key, "X-Forwarded-For: %s\r\n" % xff if xff else "")).encode())
         resp = b""
         while b"\r\n\r\n" not in resp:
             resp += self.s.recv(1)
@@ -256,6 +257,39 @@ class RelayTest(unittest.TestCase):
             h.close()
         finally:
             of_relay.MAX_ROOMS = old
+
+    def test_rooms_per_ip(self):
+        hosts = []
+        for _ in range(of_relay.MAX_ROOMS_PER_IP):
+            c = Client(self.port, xff="1.2.3.4, 203.0.113.9")
+            c.send_json({"op": "host", "v": 1})
+            self.assertEqual(c.recv_json()["op"], "room")
+            hosts.append(c)
+        c = Client(self.port, xff="203.0.113.9")
+        c.send_json({"op": "host", "v": 1})
+        r = c.recv_json()
+        self.assertEqual(r["op"], "error")
+        self.assertIn("Too many", r["msg"])
+        c.close()
+        other = Client(self.port, xff="198.51.100.7")      # a different address is unaffected
+        other.send_json({"op": "host", "v": 1})
+        self.assertEqual(other.recv_json()["op"], "room")
+        for h in hosts + [other]:
+            h.close()
+
+    def test_conns_per_ip(self):
+        cs = [Client(self.port, xff="192.0.2.50") for _ in range(of_relay.MAX_CONNS_PER_IP)]
+        extra = Client(self.port, xff="192.0.2.50")
+        op, data = extra.recv()
+        self.assertEqual(op, 8)
+        self.assertEqual(struct.unpack("!H", data[:2])[0], 1008)
+        for c in cs:
+            c.close()
+        time.sleep(0.2)
+        again = Client(self.port, xff="192.0.2.50")       # slots are freed on disconnect
+        again.send_json({"op": "host", "v": 1})
+        self.assertEqual(again.recv_json()["op"], "room")
+        again.close()
 
 
 if __name__ == "__main__":

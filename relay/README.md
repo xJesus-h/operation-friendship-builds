@@ -24,48 +24,36 @@ Then in the game: `-- --relay=ws://127.0.0.1:8765` (or `relay_url` in `user://se
 After pairing every BINARY message goes verbatim to the other side (the game frames them as
 `[channel u8][transfer_mode u8][payload]`). When one side leaves the other gets `{"op":"peer_left"}`.
 The guest may rejoin with the same code; when the host leaves, the room is gone.
-Limits: 200 rooms, 4 MB per message, ~1 MB/s per connection (back-pressure, not drops), rooms close after
+Limits: 200 rooms (4 per address), 16 connections per address, 4 MB per message, ~1 MB/s per connection (back-pressure, not drops), rooms close after
 6 h without traffic, 30 s to say host/join after connecting. The relay pings every 20 s so idle lobbies
 survive proxies. A plain `GET` (no upgrade) answers `200 of-relay ok` (health check).
 
-## Deploy on the chipanik.com server (OVH, nginx already serves the site with TLS)
+## Deploy on the chipanik.com server (OVH)
 
-    sudo mkdir -p /opt/of-relay
-    sudo cp relay/of_relay.py /opt/of-relay/
-    sudo cp relay/of-relay.service /etc/systemd/system/
-    sudo systemctl daemon-reload
-    sudo systemctl enable --now of-relay
-    systemctl status of-relay            # "of-relay listening on 127.0.0.1:8765"
-    curl -s http://127.0.0.1:8765/       # of-relay ok
+chipanik.com runs as Docker Compose with Caddy doing TLS (repo `xJesus-h/game`, branch `deploy/ovh-current`).
+The relay is the `of-relay` service there (`of-relay/` holds a copy of `of_relay.py` + a Dockerfile) and Caddy
+routes `/of-relay` to it. Deploy: Actions → **Deploy to OVH** → target `of-relay`.
+Check: `curl -s https://chipanik.com/of-relay` prints `of-relay ok`.
+When `of_relay.py` changes here, copy it into `of-relay/` in the game repo and redeploy.
 
-Add this inside the existing `server { listen 443 ssl; server_name chipanik.com; ... }` block
-(the `map` goes once in the `http { }` context, e.g. in `/etc/nginx/conf.d/of-relay-map.conf`):
+`of-relay.service` is kept for running it on a plain systemd host behind nginx instead:
 
 ```nginx
 # http { } context
-map $http_upgrade $of_connection_upgrade {
-    default upgrade;
-    ''      close;
-}
-
-# server { } block of chipanik.com (443)
+map $http_upgrade $of_connection_upgrade { default upgrade; '' close; }
+# server { } block
 location /of-relay {
     proxy_pass http://127.0.0.1:8765;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $of_connection_upgrade;
-    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
     proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
     proxy_buffering off;
-    client_max_body_size 5m;
 }
 ```
 
-    sudo nginx -t && sudo systemctl reload nginx
-    curl -s https://chipanik.com/of-relay     # of-relay ok
-
-Logs: `journalctl -u of-relay -f` (one line per room event: opened / guest joined / guest left / closed / expired).
-Update: copy the new `of_relay.py` over and `sudo systemctl restart of-relay` (open rooms are dropped).
-Firewall: nothing to open — the relay only listens on 127.0.0.1, players come in through 443.
+Logs: `sudo docker compose logs -f of-relay` (systemd: `journalctl -u of-relay -f`) (one line per room event: opened / guest joined / guest left / closed / expired).
+Updating restarts the relay and drops open rooms.
+Firewall: nothing to open; players come in through 443.
 Bandwidth: a game uses up to ~150 KB/s each way while the van watches CCTV (8 JPEG frames/s online).
