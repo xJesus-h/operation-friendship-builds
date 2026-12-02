@@ -9,30 +9,31 @@ extends RefCounted
 ##             van:   pressure/steam telemetry listed ONLY by serial (12 lines: 9 here + 3 in other rooms)
 ##   ELEVATOR  agent: the floor sign + the breaker panel (tags + ON/OFF)
 ##             van:   the sticky note (one digit, the digit ORDER and which breaker tag to count)
-##   DOOR      agent: 16 plates (lookalike families), shuffled + each one rotated
+##   DOOR      agent: 16 plates (one glyph, one-feature lookalikes), shuffled + each one rotated
 ##             van:   the 6-symbol order on the door CCTV (upright)
 ##   MOSAIC    agent: the frame (one of 8 pictures, 6 random holes) + 6 face-down pieces (glyph backs)
 ##             van:   the finished picture + which glyph goes in which hole
 
-## 16 door symbols = two lookalike families (8 spiral eyes, 8 alien faces); one tiny difference each.
-## name = what the solo bot calls it; decoy = the lookalike it warns about ("— not X").
+## 16 door symbols = one glyph with 4 two-way features: g_<core>_<crown>_<root>_<arms>.
+## name = what the solo bot calls it; decoy = a one-feature neighbour it warns about ("— not X").
+## Decoy flips: claw+up -> core, claw+down -> crown, flat+up -> root, flat+down -> arms.
 const SYMBOLS := {
-	"spiral_plain": {"name": "Plain Spiral Eye", "decoy": "spiral_no_notch"},
-	"spiral_dots": {"name": "Spiral Eye with two dots under it", "decoy": "spiral_line"},
-	"spiral_flipped": {"name": "Mirrored Spiral Eye", "decoy": "spiral_plain"},
-	"spiral_line": {"name": "Spiral Eye with a line under it", "decoy": "spiral_dots"},
-	"spiral_no_notch": {"name": "Spiral Eye missing its notch", "decoy": "spiral_plain"},
-	"spiral_two_notch": {"name": "Spiral Eye with two notches", "decoy": "spiral_plain"},
-	"spiral_tight": {"name": "Tight Spiral Eye (extra turn)", "decoy": "spiral_plain"},
-	"spiral_pupil": {"name": "Spiral Eye with a dot in the middle", "decoy": "spiral_tight"},
-	"alien_squinty": {"name": "Squinty Moustache", "decoy": "alien_wide"},
-	"alien_wide": {"name": "Wide Eyes", "decoy": "alien_squinty"},
-	"alien_tent_down": {"name": "Tentacles Down", "decoy": "alien_tent_up"},
-	"alien_tent_up": {"name": "Tentacles Up", "decoy": "alien_tent_down"},
-	"alien_three": {"name": "Three Eyes", "decoy": "alien_dot"},
-	"alien_dot": {"name": "Dot Forehead", "decoy": "alien_three"},
-	"alien_smiley": {"name": "Smiley", "decoy": "alien_frowny"},
-	"alien_frowny": {"name": "Frowny", "decoy": "alien_smiley"},
+	"g_dot_fork_claw_up": {"name": "dot core, fork top, claw base, arms up", "decoy": "g_slit_fork_claw_up"},
+	"g_dot_fork_claw_down": {"name": "dot core, fork top, claw base, arms down", "decoy": "g_dot_tee_claw_down"},
+	"g_dot_fork_flat_up": {"name": "dot core, fork top, flat base, arms up", "decoy": "g_dot_fork_claw_up"},
+	"g_dot_fork_flat_down": {"name": "dot core, fork top, flat base, arms down", "decoy": "g_dot_fork_flat_up"},
+	"g_dot_tee_claw_up": {"name": "dot core, tee top, claw base, arms up", "decoy": "g_slit_tee_claw_up"},
+	"g_dot_tee_claw_down": {"name": "dot core, tee top, claw base, arms down", "decoy": "g_dot_fork_claw_down"},
+	"g_dot_tee_flat_up": {"name": "dot core, tee top, flat base, arms up", "decoy": "g_dot_tee_claw_up"},
+	"g_dot_tee_flat_down": {"name": "dot core, tee top, flat base, arms down", "decoy": "g_dot_tee_flat_up"},
+	"g_slit_fork_claw_up": {"name": "slit core, fork top, claw base, arms up", "decoy": "g_dot_fork_claw_up"},
+	"g_slit_fork_claw_down": {"name": "slit core, fork top, claw base, arms down", "decoy": "g_slit_tee_claw_down"},
+	"g_slit_fork_flat_up": {"name": "slit core, fork top, flat base, arms up", "decoy": "g_slit_fork_claw_up"},
+	"g_slit_fork_flat_down": {"name": "slit core, fork top, flat base, arms down", "decoy": "g_slit_fork_flat_up"},
+	"g_slit_tee_claw_up": {"name": "slit core, tee top, claw base, arms up", "decoy": "g_dot_tee_claw_up"},
+	"g_slit_tee_claw_down": {"name": "slit core, tee top, claw base, arms down", "decoy": "g_slit_fork_claw_down"},
+	"g_slit_tee_flat_up": {"name": "slit core, tee top, flat base, arms up", "decoy": "g_slit_tee_claw_up"},
+	"g_slit_tee_flat_down": {"name": "slit core, tee top, flat base, arms down", "decoy": "g_slit_tee_flat_up"},
 }
 const PLATE_COUNT := 16
 const SEQ_LEN := 6
