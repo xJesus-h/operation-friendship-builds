@@ -161,7 +161,7 @@ func _build() -> void:
 	_build_mosaic(pages["MOSAIC"])
 	_build_radio(pages["RADIO"])
 	var lp := _panel()
-	lp.custom_minimum_size = Vector2(0, 118)
+	lp.custom_minimum_size = Vector2(0, 92)
 	lp.clip_contents = true
 	root.add_child(lp)
 	log_lbl = _lbl("", 16, Color(0.8, 0.85, 0.8))
@@ -241,16 +241,20 @@ func _build_vents(page: VBoxContainer) -> void:
 	grid.columns = 4 if vg.solo else 3
 	grid.add_theme_constant_override("h_separation", 34)
 	grid.add_theme_constant_override("v_separation", 2)
-	page.add_child(grid)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(scroll)
+	scroll.add_child(grid)
 	var heads := ["SERIAL", "PRESSURE", "STEAM"]
 	if vg.solo:
 		heads.append("")
 	for h in heads:
 		grid.add_child(_lbl(h, 16, C_TEAL.lightened(0.4)))
 	for r in vg.view["vents"]["rows"]:
-		grid.add_child(_lbl(r["serial"], 20, Color.WHITE))
-		grid.add_child(_lbl("%d kPa %s" % [r["kpa"], TREND_P[r["p_trend"] + 1]], 18, C_ORANGE if r["p_trend"] < 0 else C_KHAKI))
-		grid.add_child(_lbl("%d %% %s" % [r["steam"], TREND_S[r["s_trend"] + 1]], 18, C_ORANGE if r["s_trend"] > 0 else C_KHAKI))
+		grid.add_child(_lbl(r["serial"], 18, Color.WHITE))
+		grid.add_child(_lbl("%d kPa %s" % [r["kpa"], TREND_P[r["p_trend"] + 1]], 16, C_ORANGE if r["p_trend"] < 0 else C_KHAKI))
+		grid.add_child(_lbl("%d %% %s" % [r["steam"], TREND_S[r["s_trend"] + 1]], 16, C_ORANGE if r["s_trend"] > 0 else C_KHAKI))
 		vent_rows.append(r["serial"])
 		if vg.solo:
 			var b := _btn("CALL", vg.call_vent.bind(r["serial"]), 14)
