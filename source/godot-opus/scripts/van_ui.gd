@@ -89,6 +89,7 @@ func _btn(t: String, cb: Callable, size := 18) -> Button:
 	var b := Button.new()
 	b.text = t
 	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func(): Audio.play("key_beep" if t.length() == 1 and t.is_valid_int() else "ui_click", -6.0, "UI", 0.0))
 	b.add_theme_font_size_override("font_size", size)
 	b.add_theme_color_override("font_color", Color(0.92, 0.9, 0.82))
 	b.add_theme_color_override("font_hover_color", C_ORANGE)
@@ -179,6 +180,8 @@ func _build() -> void:
 	add_child(end_lbl)
 
 func show_screen(s: String) -> void:
+	if screen != s and screen != "":
+		Audio.play("radio_crackle" if s == "RADIO" else "ui_click", -10.0, "UI", 0.0)
 	screen = s
 	for k in pages:
 		pages[k].visible = k == s
@@ -425,6 +428,7 @@ func refresh() -> void:
 	if sn.get("agent_ping", 0) > seen_ping:
 		seen_ping = sn["agent_ping"]
 		ping_t = 2.5
+		Audio.play("ping", 0.0, "UI", 0.0)
 	ping_lbl.text = "◉ AGENT PING" if ping_t > 0.0 else ""
 	# vents
 	vent_status.text = "LINE SEALED — water stopping." if sn.get("vent_shut", false) else \

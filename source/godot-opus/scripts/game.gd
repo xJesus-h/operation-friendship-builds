@@ -234,6 +234,7 @@ func _process(delta: float) -> void:
 		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
 	tick(delta)
+	_sound(delta)
 
 # ---------------------------------------------------------------- helpers
 func say(text: String, hold := 0.0) -> void:
@@ -247,6 +248,8 @@ func say(text: String, hold := 0.0) -> void:
 func set_caption(text: String, t := 3.0) -> void:
 	caption = text
 	caption_t = t
+	if not test_mode:
+		Audio.cue(text)      # bracketed captions are sound cues: play the matching sound
 
 func near(p: Vector3, dist: float) -> bool:
 	return Vector2(player.position.x - p.x, player.position.z - p.z).length() <= dist
@@ -472,6 +475,8 @@ func press_vent(n: int) -> void:
 	if state != S.VENTS:
 		return
 	hands.pulse()
+	if not test_mode:
+		Audio.play("clunk", -3.0)
 	if n < 1 or n > VENT_COUNT:
 		return
 	if door.check_vent(n):          # host rule: the agent's vent's serial carries the burst signature
@@ -502,6 +507,8 @@ func press_plate(idx: int) -> void:
 	if state != S.DOOR or door_open:
 		return
 	hands.pulse()
+	if not test_mode:
+		Audio.play("plate_press")
 	if door.check_plate(door_step, idx):
 		door_step += 1
 		hud.door_panel.flash_plate(idx, true)
@@ -542,6 +549,8 @@ func place_mosaic(piece: int, slot: int) -> bool:
 		return false
 	hands.pulse()
 	var ok: bool = door.check_mosaic(piece, slot)
+	if not test_mode:
+		Audio.play("clunk" if ok else "buzz_wrong", -4.0)
 	say(bot.confirm_mosaic(door.agent_view["tray"][piece], ok), 3.0)
 	if not ok:
 		mosaic_rejects += 1
@@ -898,3 +907,43 @@ func snapshot() -> Dictionary:
 		"door_step": door_step, "door_open": door_open, "wrong_plates": wrong_plates,
 		"mosaic": mosaic_slots.duplicate(), "rejects": mosaic_rejects, "water": water_level, "breath": breath,
 		"agent_ping": agent_ping_n, "van_pings": van_pings, "log": van_log.slice(-8), "radio": radio.slice(-14)}
+
+
+# ---------------------------------------------------------------- sound (ambience, footsteps, breathing, clock)
+var _step_d := 0.0
+var _step_i := 0
+var _last_pos := Vector3.ZERO
+var _last_sec := -1
+var _sound_state := -1
+
+func _sound(delta: float) -> void:
+	var live := state > S.INTRO and state < S.WHITEOUT and state != S.CUTSCENE
+	var drained := state > S.VENTS
+	Audio.loop("alarm_loop", live, -14.0)
+	Audio.loop("water_loop", live, -16.0 if drained else -3.0)
+	Audio.loop("steam_loop", live and not drained, -10.0)
+	Audio.loop("breath_loop", live and breath < 0.6, lerpf(-4.0, -18.0, clampf(breath / 0.6, 0.0, 1.0)), "SFX")
+	if state != _sound_state:
+		if state == S.PIPE:
+			Audio.play("pipe_burst", -2.0)
+		elif state == S.WHITEOUT:
+			Audio.stop_all_loops()
+			Audio.play("whiteout")
+		elif state == S.FAILED or state == S.COMPLETE:
+			Audio.stop_all_loops()
+		_sound_state = state
+	# footsteps every ~0.6 m walked (wet while there's water on the floor)
+	var p := player.position
+	var d := Vector2(p.x - _last_pos.x, p.z - _last_pos.z).length()
+	_last_pos = p
+	if live and d < 0.5:
+		_step_d += d
+		if _step_d > (0.45 if crouching else 0.6):
+			_step_d = 0.0
+			_step_i = (_step_i + 1) % 3
+			Audio.play(("step_wet_%d" if water_level > 0.04 and not drained else "step_%d") % _step_i, -8.0 if crouching else -3.0)
+	# the clock: a tick every second in the last 30 s
+	var sec := int(ceil(time_left))
+	if live and sec != _last_sec and sec <= 30:
+		Audio.play("tick", -6.0 if sec > 10 else 0.0, "UI", 0.0)
+	_last_sec = sec
