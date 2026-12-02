@@ -1,7 +1,7 @@
 extends Control
 ## Start menu + two-player LOBBY with character selection (V6). Cel look = van_ui.gd: dark teal panels,
 ## black borders, rusty orange accents.
-##   MAIN:  PLAY TOGETHER (HOST LOBBY / JOIN LOBBY + IP) · PLAY SOLO (AGENT / VAN OPERATOR) · QUIT
+##   MAIN:  PLAY TOGETHER (ONLINE: HOST ONLINE / JOIN ONLINE + room code; LAN: HOST LAN LOBBY / JOIN BY IP) · PLAY SOLO (AGENT / VAN OPERATOR) · QUIT
 ##   LOBBY: host address, two player slots (names, link status), two character cards with live 3D
 ##          turntables (click to claim), READY, START (host). Everything drawn from lobby.st (lobby.gd).
 ## The menu never decides anything: it calls boot (host / join / start / leave) and lobby.act().
@@ -26,6 +26,7 @@ var lobby: Node
 var pages := {}                  # name -> Control (one visible at a time)
 var main_msg: Label
 var ip_edit: LineEdit
+var code_edit: LineEdit
 var wait_lbl: Label
 # lobby widgets
 var addr_lbl: Label
@@ -161,7 +162,20 @@ func _build_main() -> void:
 	root.add_child(_btn("PLAY SOLO", func(): show_sub.call(solo), 26))
 	root.add_child(_btn("QUIT", func(): get_tree().quit(), 26))
 	together.add_child(_lbl("PLAY TOGETHER — talk over your own voice chat.", 18, C_TEAL.lightened(0.4)))
-	together.add_child(_btn("HOST LOBBY", func(): boot.lobby_host()))
+	# ONLINE (default): different networks, no router setup — the relay pairs the two by a room code
+	together.add_child(_btn("HOST ONLINE  (get a room code)", func(): boot.lobby_host("", true)))
+	var orow := HBoxContainer.new()
+	orow.add_theme_constant_override("separation", 8)
+	together.add_child(orow)
+	code_edit = _edit(boot.cfg_get("last_code", ""))
+	code_edit.placeholder_text = "friend's room code, e.g. K7Q2XP"
+	code_edit.max_length = 6
+	code_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	code_edit.text_submitted.connect(func(s): boot.lobby_join_online(s))
+	orow.add_child(code_edit)
+	orow.add_child(_btn("JOIN ONLINE", func(): boot.lobby_join_online(code_edit.text), 22, 220))
+	together.add_child(_lbl("— or on the same network (LAN) —", 15, C_KHAKI))
+	together.add_child(_btn("HOST LAN LOBBY", func(): boot.lobby_host(), 18))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	together.add_child(row)
@@ -170,7 +184,7 @@ func _build_main() -> void:
 	ip_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ip_edit.text_submitted.connect(func(s): boot.lobby_join(s))
 	row.add_child(ip_edit)
-	row.add_child(_btn("JOIN LOBBY", func(): boot.lobby_join(ip_edit.text), 22, 220))
+	row.add_child(_btn("JOIN BY IP", func(): boot.lobby_join(ip_edit.text), 18, 220))
 	together.add_child(_lbl("Same PC: 127.0.0.1. Either player can pick either character.", 15, C_KHAKI))
 	together.add_child(_btn("BACK", func(): show_sub.call(root), 18))
 	solo.add_child(_lbl("PLAY SOLO — the other side is played by the computer.", 18, C_TEAL.lightened(0.4)))
@@ -458,9 +472,16 @@ func refresh() -> void:
 		return
 	var st: Dictionary = lobby.st
 	var host: bool = lobby.is_host()
-	addr_lbl.text = "%s : %d" % [st["ip"], st["port"]]
-	addr_sub.text = "YOUR FRIEND TYPES THIS TO JOIN" if host else "CONNECTED TO THE HOST AT"
-	if host:
+	var online: bool = st.get("online", false)
+	if online:
+		addr_lbl.text = st["code"] if st["code"] != "" else "······"
+		addr_sub.text = "ROOM CODE — YOUR FRIEND TYPES THIS" if host else "ONLINE ROOM"
+	else:
+		addr_lbl.text = "%s : %d" % [st["ip"], st["port"]]
+		addr_sub.text = "YOUR FRIEND TYPES THIS TO JOIN" if host else "CONNECTED TO THE HOST AT"
+	if host and online and st["code"] == "":
+		status_lbl.text = "Opening an online room…"
+	elif host:
 		status_lbl.text = "Your friend is in. Pick your characters." if st["guest_in"] else "Lobby open — waiting for your friend to join…"
 	else:
 		status_lbl.text = "In the lobby. Pick your characters." if boot.link and boot.link.connected() else "Connecting…"

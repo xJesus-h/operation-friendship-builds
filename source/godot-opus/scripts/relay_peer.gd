@@ -93,8 +93,16 @@ func _poll() -> void:
 	if ws.get_ready_state() == WebSocketPeer.STATE_CLOSED:
 		if not _hello_sent:
 			_fail("Can't reach the online relay. Check your internet connection (or play over LAN).")
+		elif not _server and ws.get_close_reason() == "room closed":
+			_fail("Your friend closed the room.")   # peer_left frame is dropped with the close (see below)
 		elif (_server and room_code == "") or (not _server and not _paired):
-			_fail("The online relay closed the connection.")
+			# Godot drops queued packets once the socket leaves OPEN, so an error frame that lands in the
+			# same poll as the close never reaches _on_control; the close reason still survives.
+			var why := ws.get_close_reason()
+			if why == "error":
+				# the relay's msg text went with the dropped frame; a refused join is a wrong/closed code (or a full room)
+				why = "The online relay refused the connection." if _server else "No room %s (wrong code, closed, or already full)." % _code
+			_fail(why if why != "" else "The online relay closed the connection.")
 		else:
 			_fail("Lost the connection to the online relay.")
 
@@ -141,7 +149,7 @@ func _get_packet_channel() -> int:
 	return _queue[0][1] if not _queue.is_empty() else 0
 
 func _get_packet_mode() -> TransferMode:
-	return _queue[0][2] if not _queue.is_empty() else TRANSFER_MODE_RELIABLE
+	return (_queue[0][2] as TransferMode) if not _queue.is_empty() else TRANSFER_MODE_RELIABLE
 
 func _put_packet_script(buf: PackedByteArray) -> Error:
 	if not _paired or ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
