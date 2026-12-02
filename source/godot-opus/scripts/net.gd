@@ -23,11 +23,15 @@ var snap_t := 0.0
 var requests := 0                # host: requests received (tests)
 var cam_rx := 0                  # van: live CCTV frames received (tests)
 
-func host(port := PORT) -> int:
-	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(port, 1)
-	if err != OK:
-		return err
+## `ready_peer`: an ENet server already opened elsewhere (the lobby's role swap opens it before it lets go
+## of the old link, so a busy port is reported while both players are still in the lobby).
+func host(port := PORT, ready_peer: ENetMultiplayerPeer = null) -> int:
+	var peer := ready_peer
+	if peer == null:
+		peer = ENetMultiplayerPeer.new()
+		var err := peer.create_server(port, 1)
+		if err != OK:
+			return err
 	multiplayer.multiplayer_peer = peer
 	is_host = true
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -54,6 +58,14 @@ func close() -> void:
 func connected() -> bool:
 	return peer_id != 0 if is_host else (multiplayer.multiplayer_peer != null
 		and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED)
+
+## Host: the other player's address as this machine sees it (the lobby's role swap joins it).
+func peer_address() -> String:
+	var mp := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if not is_host or peer_id == 0 or mp == null:
+		return ""
+	var pp := mp.get_peer(peer_id)
+	return pp.get_remote_address() if pp else ""
 
 ## The LAN address to tell the van player (first private IPv4), else localhost.
 static func lan_ip() -> String:
