@@ -179,6 +179,16 @@ func build() -> void:
 	env.fog_density = 0.05
 	we.environment = env
 	add_child(we)
+	# comic ink lines over everything (depth edges)
+	var ink := MeshInstance3D.new()
+	ink.mesh = QuadMesh.new()
+	var im := ShaderMaterial.new()
+	im.shader = preload("res://shaders/ink.gdshader")
+	im.render_priority = 127
+	ink.material_override = im
+	ink.extra_cull_margin = 16384.0
+	ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ink)
 
 	var wall := TEAL_WALL
 	box(Vector3(12, -0.1, 0), Vector3(24, 0.2, 10), Color(0.22, 0.34, 0.36)).material_override = wall_mat(Color(0.22, 0.34, 0.36), false, "floor")
@@ -281,14 +291,14 @@ func build() -> void:
 		fl.rotation.z = PI / 2
 	var wheel := cyl(Vector3(5.8, 2.55, 0.2), 0.14, 0.04, Color(0.7, 0.15, 0.12), true)   # valve wheel
 	wheel.rotation.x = 0.3
-	var wcol := Color(0.55, 0.8, 1.0, 0.6)
+	var wcol := Color(0.42, 0.48, 0.3, 0.6)      # murky green-brown, like the painted cutscene
 	for pp in POUR_POINTS:
 		if pp != POUR_POINTS[0]:
 			box(Vector3(pp.x, 2.7, pp.z), Vector3(0.4, 0.12, 0.4), Color(0.6, 0.35, 0.2), true)   # split flange
 		var col := cyl(Vector3(pp.x, 1.5, pp.z), 0.09, 2.6, wcol)
 		col.material_override.emission_enabled = true
-		col.material_override.emission = Color(0.3, 0.6, 0.9)
-		col.material_override.emission_energy_multiplier = 0.9
+		col.material_override.emission = Color(0.3, 0.34, 0.2)
+		col.material_override.emission_energy_multiplier = 0.35
 		pours.append(col)
 		for j in 4:
 			drops.append(box(Vector3(pp.x, 2.6 - j * 0.65, pp.z), Vector3(0.16, 0.25, 0.16), Color(0.75, 0.9, 1.0, 0.75)))
@@ -320,10 +330,15 @@ func build() -> void:
 	prop("burst_pipe", Vector3.ZERO, PI / 2, pipe, 0.02)
 
 	# lights: alarm (room), fire down the hall
-	alarm_light = light(Vector3(5, 2.6, 0), Color(1, 0.15, 0.1), 2.2, 12)
-	alarm_light2 = light(Vector3(17, 2.6, 0), Color(1, 0.15, 0.1), 2.2, 9)
-	red_lamp = light(Vector3(3.5, 2.15, -4.5), Color(1, 0.12, 0.08), 2.6, 8, true)   # the alarm lamp, left wall
-	light(Vector3(6.0, 2.2, 4.3), Color(0.25, 0.85, 0.85), 1.3, 9, true)          # cool teal, right side
+	# cutscene look: teal-blue room, red only as a local alarm glow (short range, falls off fast)
+	alarm_light = light(Vector3(5, 2.6, 0), Color(1, 0.22, 0.16), 2.2, 5.5)
+	alarm_light2 = light(Vector3(17, 2.6, 0), Color(1, 0.22, 0.16), 2.2, 5)
+	alarm_light.omni_attenuation = 2.0
+	alarm_light2.omni_attenuation = 2.0
+	red_lamp = light(Vector3(3.5, 2.15, -4.5), Color(1, 0.18, 0.12), 2.6, 4.5, true)   # the alarm lamp, left wall
+	red_lamp.omni_attenuation = 1.6
+	light(Vector3(6.0, 2.2, 4.3), Color(0.35, 0.75, 0.85), 1.6, 11, true)          # cool teal, right side
+	light(Vector3(2.0, 2.4, 0.0), Color(0.45, 0.7, 0.8), 0.9, 9)                  # teal fill over the pipe
 	for i in FIRE_POINTS.size():
 		var p: Vector3 = FIRE_POINTS[i]
 		var big: float = [1.0, 1.0, 1.6, 1.3, 0.8][i]
@@ -547,12 +562,18 @@ func prop(name: String, pos: Vector3, rot_y := 0.0, parent: Node3D = null, grow 
 	n.position = pos
 	n.rotation.y = rot_y
 	(parent if parent else self).add_child(n)
-	_toonify(n, grow)
+	_toonify(n, grow, not name.begins_with("vent"))   # vents keep their gameplay colours
 	return n
+
+## Art theme matched to the Meshy soldier: pull a flat colour halfway to a muted olive/khaki of the same brightness.
+static func soldier_grade(col: Color, k := 0.5) -> Color:
+	var l := col.get_luminance()
+	var olive := Color(l * 1.08, l * 1.05, l * 0.86, col.a)
+	return col.lerp(olive, k)
 
 const NO_OUTLINE := ["vent_text", "rust", "streak", "slit", "grime", "worn", "label", "door_line", "t1", "t2", "t3", "gash", "dent"]
 
-func _toonify(n: Node, grow: float) -> void:
+func _toonify(n: Node, grow: float, grade := false) -> void:
 	if n is MeshInstance3D:
 		var mi: MeshInstance3D = n
 		var outline := true
@@ -585,7 +606,7 @@ func _toonify(n: Node, grow: float) -> void:
 				m.next_pass.grow_amount = grow
 			mi.set_surface_override_material(si, m)
 	for c in n.get_children():
-		_toonify(c, grow)
+		_toonify(c, grow, grade)
 
 ## Fire: flames flicker in scale (same wobble as the pours), embers rise and loop.
 func animate_fire(t: float) -> void:
@@ -628,3 +649,87 @@ func walkable(p: Vector3, side_open: bool, crouch := false, shimmy := false, hat
 		if p.x >= r[0] and p.x <= r[1] and p.z >= r[2] and p.z <= r[3]:
 			return true
 	return false
+
+# ---------------------------------------------------------------- V6 co-op: agent-side physical clues
+# (new, separate from the room build above: serial stencils, vent steam, floor sign, breaker panel)
+const POS_FLOOR_SIGN := Vector3(16.9, 0, 1.0)     # where the agent stands to read the floor sign
+const POS_BREAKERS := Vector3(11.4, 0, -1.0)      # ...and the lift breaker panel
+var steam: Array = []                              # one steam cloud per vent (hides the burst one)
+
+## Each vent's serial stencilled beside its number (the van only knows vents by serial).
+func stencil_serials(serials: Array) -> void:
+	for i in vent_info.size():
+		var p: Vector3 = vent_info[i]["pos"]
+		@warning_ignore("integer_division")
+		var dx: float = DUCT_XS[i / 3]
+		for side in [-1.0, 1.0]:
+			var l := label(serials[i], Vector3(dx + side * 0.557, VENT_Y - 0.02, p.z + side * 0.42), side * PI / 2,
+				Color(0.95, 0.9, 0.72), 40)
+			l.pixel_size = 0.004
+			l.outline_size = 8
+			l.outline_modulate = Color(0.05, 0.08, 0.12)
+
+## Steam pours from all nine vents, so the agent can't see which one is the burst main's.
+## The water itself now falls from the split main (pour 0 moved off the vents).
+func vent_steam() -> void:
+	# soft round puffs (radial-gradient texture), two per vent, instead of flat slabs
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.45, Color(1, 1, 1, 0.55))
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(0.5, 0.0)
+	tex.width = 128
+	tex.height = 128
+	for i in vent_info.size():
+		for k in 2:
+			var q := MeshInstance3D.new()
+			var qm := QuadMesh.new()
+			qm.size = Vector2(1.3, 1.3) if k == 0 else Vector2(0.95, 1.1)
+			q.mesh = qm
+			var sm := StandardMaterial3D.new()
+			sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			sm.albedo_texture = tex
+			sm.albedo_color = Color(0.82, 0.88, 0.9, 0.55)
+			sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+			q.material_override = sm
+			q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			q.position = vent_info[i]["pos"] + (Vector3(0, -0.6, 0) if k == 0 else Vector3(0.15, -1.05, 0.1))
+			add_child(q)
+			steam.append(q)
+	var p := Vector3(4.4, 0, 0.2)       # straight down from the split in the main
+	pours[0].position = Vector3(p.x, pours[0].position.y, p.z)
+	for j in 4:
+		drops[j].position = Vector3(p.x, drops[j].position.y, p.z)
+	splashes[0].position = Vector3(p.x, splashes[0].position.y, p.z)
+	for j in 2:
+		ripples[j].position = Vector3(p.x, ripples[j].position.y, p.z)
+
+func animate_steam(t: float, thin: bool) -> void:
+	for i in steam.size():
+		var q: MeshInstance3D = steam[i]
+		q.material_override.albedo_color.a = (0.22 if thin else 0.7) + sin(t * 2.0 + i * 1.3) * 0.08
+		q.scale = Vector3.ONE * (1.0 + sin(t * 1.4 + i) * 0.08)
+
+## Floor sign by the lift: one digit of the lift code (the van can't see it).
+func floor_sign(n: int) -> void:
+	var plate := box(Vector3(16.9, 1.95, 1.98), Vector3(0.9, 0.55, 0.03), Color(0.15, 0.2, 0.3), true)
+	plate.rotation.y = PI
+	label("SUBLEVEL", Vector3(0, 0.12, 0.02), 0.0, Color(0.9, 0.9, 0.85), 30, plate)
+	label(str(n), Vector3(0, -0.1, 0.02), 0.0, Color(1, 0.85, 0.2), 64, plate)
+
+## Lift breaker panel on the corridor wall: 12 breakers, each tagged L / P / F, lamp lit = ON.
+func breaker_panel(breakers: Array) -> void:
+	var pan := box(Vector3(11.4, 1.45, -1.97), Vector3(1.3, 0.8, 0.06), Color(0.5, 0.52, 0.5), true)
+	label("BREAKERS", Vector3(0, 0.33, 0.04), 0.0, Color.BLACK, 24, pan)
+	for i in breakers.size():
+		var b: Dictionary = breakers[i]
+		@warning_ignore("integer_division")
+		var lp := Vector3(-0.5 + (i % 6) * 0.2, 0.12 - (i / 6) * 0.3, 0.04)
+		box(lp, Vector3(0.07, 0.1, 0.03), Color(0.15, 0.15, 0.16), false, 0.0, pan)
+		box(lp + Vector3(0, 0.08, 0.01), Vector3(0.04, 0.03, 0.02), Color(0.3, 1, 0.4) if b["on"] else Color(0.12, 0.14, 0.12), false, 2.0 if b["on"] else 0.0, pan)
+		label("%d%s" % [b["num"], b["tag"]], lp + Vector3(0, -0.1, 0.01), 0.0, Color.BLACK, 18, pan)

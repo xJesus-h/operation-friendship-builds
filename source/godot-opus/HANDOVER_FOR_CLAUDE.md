@@ -106,6 +106,27 @@ the test hang instead of failing.
 5. Later, only when Tyrone says: van operator build join (nine-vent map with pressure/steam/fault log,
    cameras, elevator hack, door/mosaic), Mission 2.
 
+## V6 co-op (branch v6-coop, 3 Dec 2026) — DONE, not yet played by humans
+- Every beat needs both players. `door_data.gd` deals agent_view (physical) / partner_view (data) for all beats:
+  vents (serials stencilled in the room vs telemetry by serial only, 3 extra lines from other rooms, one a
+  lookalike twin of the burst serial; steam hides the burst vent), lift (floor sign + 12 tagged breakers inside
+  vs sticky note: digit order, the van's digit, which tag to count; the van keys the code, then keeps the lift
+  brake in the green while the agent crawls — the route past the duct freezes when it slips), door (16 plates,
+  two lookalike families of 8, shuffled + randomly turned; wrong plate restarts the sequence, −10 s), mosaic
+  (one of 8 pictures, 4×3 frame, 6 random empty holes; the van has the picture + glyph key).
+- `game.gd` is the host and the only judge: `van_request()` (digit / hold / ping / call / restart), `snapshot()`.
+- `net.gd` (ENet, port 24680): partner_view + 10 Hz snapshots to the van, requests to the host.
+- Menu (`menu_ui.gd`, branch v6-lobby): PLAY TOGETHER -> HOST LOBBY / JOIN LOBBY (IP field, last IP kept in
+  user://settings.cfg with the player name) · PLAY SOLO -> agent (`partner_bot.gd`, acts only via `van_request`) /
+  van (`sim_agent.gd` + hidden local host) · QUIT. LOBBY (`lobby.gd`, host-owned state synced over the same ENet
+  link, port 24680): host address shown big, two named slots, two character cards with live cel turntables
+  (click to claim, no double claims), READY each, START (host) when both claimed + ready. The game always runs
+  on the AGENT's PC: if the host took VAN, START swaps — the guest opens a server on 24681, the host re-joins
+  it; any failure puts both back in the lobby with a message. CLI unchanged: `-- --host`, `-- --join=IP`, `-- --van`.
+- Tests: `--poc-test` (agent, 142), `--van-test` (solo van, 102), `--net-test` (host + van over ENet in one
+  process, 38), `--lobby-test` (two real Boots over ENet: lobby, names, cards, ready, START normal + swapped,
+  CCTV after start, leave/rejoin, both swap failures, 50). Dev: `--lobbyshots` (xvfb) saves build/shot_lobby_*.png. Sound cues are still caption placeholders; PING is 3 per side per run.
+
 ## Open questions with Tyrone
 - Should each of the nine vents also get a spoken radio name? (`vent_info` has room for a `name` field.)
 - Repo access for Muse: invite her account or make the builds repo public?

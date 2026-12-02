@@ -1,32 +1,38 @@
 extends RefCounted
-## Living-door data, kept SPLIT the way the real two-player game needs it:
-##   agent_view   = what the field agent can see (16 plates on the door, face-down mosaic
-##                  pieces showing only a coloured glyph, the frame's faint outlines)
-##   partner_view = what the van partner sees on CCTV (the Simon Says order, and the
-##                  piece key: which glyph is which part of the picture — but NOT where
-##                  in the frame that part goes)
-## The game rules (check_plate / check_mosaic) compare the two. Neither player's word
-## decides anything. For multiplayer, send partner_view to the van client only.
+## Mission 1 data for EVERY beat, kept SPLIT the way the two-player game needs it:
+##   agent_view   = what the field agent can see inside (physical things)
+##   partner_view = what the van operator sees (data: telemetry, notes, CCTV)
+## Only the host compares the two (check_vent / code / check_plate / check_mosaic). Neither player's
+## word decides anything. The van client is only ever sent partner_view.
+##
+##   WATER     agent: the serial stencilled on each of the 9 vents (by vent number 1-9)
+##             van:   pressure/steam telemetry listed ONLY by serial (12 lines: 9 here + 3 in other rooms)
+##   ELEVATOR  agent: the floor sign + the breaker panel (tags + ON/OFF)
+##             van:   the sticky note (one digit, the digit ORDER and which breaker tag to count)
+##   DOOR      agent: 16 plates (lookalike families), shuffled + each one rotated
+##             van:   the 6-symbol order on the door CCTV (upright)
+##   MOSAIC    agent: the frame (one of 8 pictures, 6 random holes) + 6 face-down pieces (glyph backs)
+##             van:   the finished picture + which glyph goes in which hole
 
-## All 16 symbols are on the door every run (4 x 4). No sun, no cogs.
-## name = what the partner calls it; decoy = the lookalike he warns about ("— not X").
+## 16 door symbols = two lookalike families (8 spiral eyes, 8 alien faces); one tiny difference each.
+## name = what the solo bot calls it; decoy = the lookalike it warns about ("— not X").
 const SYMBOLS := {
 	"spiral_plain": {"name": "Plain Spiral Eye", "decoy": "spiral_no_notch"},
-	"spiral_dots": {"name": "Spiral Eye with two dots", "decoy": "spiral_plain"},
-	"spiral_flipped": {"name": "Flipped Spiral Eye", "decoy": "spiral_plain"},
-	"spiral_line": {"name": "Spiral Eye with the extra line", "decoy": "spiral_dots"},
+	"spiral_dots": {"name": "Spiral Eye with two dots under it", "decoy": "spiral_line"},
+	"spiral_flipped": {"name": "Mirrored Spiral Eye", "decoy": "spiral_plain"},
+	"spiral_line": {"name": "Spiral Eye with a line under it", "decoy": "spiral_dots"},
 	"spiral_no_notch": {"name": "Spiral Eye missing its notch", "decoy": "spiral_plain"},
+	"spiral_two_notch": {"name": "Spiral Eye with two notches", "decoy": "spiral_plain"},
+	"spiral_tight": {"name": "Tight Spiral Eye (extra turn)", "decoy": "spiral_plain"},
+	"spiral_pupil": {"name": "Spiral Eye with a dot in the middle", "decoy": "spiral_tight"},
 	"alien_squinty": {"name": "Squinty Moustache", "decoy": "alien_wide"},
 	"alien_wide": {"name": "Wide Eyes", "decoy": "alien_squinty"},
 	"alien_tent_down": {"name": "Tentacles Down", "decoy": "alien_tent_up"},
 	"alien_tent_up": {"name": "Tentacles Up", "decoy": "alien_tent_down"},
 	"alien_three": {"name": "Three Eyes", "decoy": "alien_dot"},
-	"alien_antenna": {"name": "One Antenna", "decoy": ""},
+	"alien_dot": {"name": "Dot Forehead", "decoy": "alien_three"},
 	"alien_smiley": {"name": "Smiley", "decoy": "alien_frowny"},
 	"alien_frowny": {"name": "Frowny", "decoy": "alien_smiley"},
-	"alien_dot": {"name": "Dot Forehead", "decoy": "alien_three"},
-	"planet": {"name": "Striped Planet", "decoy": ""},
-	"ufo": {"name": "UFO Disc", "decoy": ""},
 }
 const PLATE_COUNT := 16
 const SEQ_LEN := 6
@@ -39,11 +45,30 @@ const GLYPHS := {
 	"star_yellow": "yellow star", "arrow_yellow": "yellow arrow",
 	"wave_purple": "purple wave", "zig_purple": "purple zigzag",
 }
-## What each cell of the picture shows (cell = frame slot, 3 x 2, left->right, top->bottom).
-const CELL_NAMES := ["the striped planet", "the alien's head", "the UFO",
-	"the spiral eye", "the alien's mouth", "the blue stones"]
-const SLOT_NAMES := ["top left", "top middle", "top right", "bottom left", "bottom middle", "bottom right"]
+## Mosaic frame: 4 x 3 cells (slot = row * 4 + col). 6 random cells are holes each run.
+const COLS := 4
+const ROWS := 3
+const SLOTS := 12
+const HOLES := 6
+## The 8 mosaic pictures (drawn by symbol_plate.draw_picture). One is picked per run.
+const PICTURES := ["The Watcher", "Twin Moons", "The Landing", "Star Serpent", "The Offering",
+	"Eye Pyramid", "Comet Rain", "The Council"]
 const PIECE_NAMES := ["A", "B", "C", "D", "E", "F"]
+const ROW_NAMES := ["top", "middle", "bottom"]
+const COL_NAMES := ["1st", "2nd", "3rd", "4th"]
+
+## Vent serials: built from lookalike characters so reading them out is easy to get wrong.
+const SER_A := ["O", "Q", "D", "C", "G"]
+const SER_B := ["3", "5", "6", "8"]
+const SER_C := ["K", "X", "R", "P"]
+const LOOK := {"O": "Q", "Q": "O", "D": "O", "C": "G", "G": "C", "3": "8", "8": "3", "5": "6", "6": "5",
+	"K": "X", "X": "K", "R": "P", "P": "R"}
+const VENT_COUNT := 9
+const GHOSTS := 3
+## Breaker panel (elevator code): 12 breakers, tags L(ift) / P(ump) / F(an).
+const BREAKERS := 12
+const BUS := {"L": "LIFT", "P": "PUMP", "F": "FAN"}
+const CODE_PARTS := ["floor", "note", "breakers"]
 
 var agent_view := {}
 var partner_view := {}
@@ -54,33 +79,205 @@ static func call_text(id: String) -> String:
 		return s["name"]
 	return "%s — not %s" % [s["name"], SYMBOLS[s["decoy"]]["name"]]
 
-func deal(rng: RandomNumberGenerator) -> void:
+static func slot_text(slot: int) -> String:
+	@warning_ignore("integer_division")
+	return "%s row, %s from the left" % [ROW_NAMES[slot / COLS], COL_NAMES[slot % COLS]]
+
+## burst > 0 forces the burst vent number (tests); otherwise random.
+func deal(rng: RandomNumberGenerator, burst := 0) -> void:
 	var ids: Array = SYMBOLS.keys()
 	var plates: Array = ids.duplicate()
 	_shuffle(plates, rng)
+	var rot: Array = []
+	for i in PLATE_COUNT:
+		rot.append(rng.randf_range(0.0, TAU))      # every plate sits at a random angle
 	var seq: Array = ids.duplicate()
 	_shuffle(seq, rng)
 	seq = seq.slice(0, SEQ_LEN)
-	# mosaic: 6 of the 10 glyphs, each secretly stuck on one cell of the picture
+	# mosaic: one of 8 pictures, 6 random holes, 6 of the 10 glyphs, one per hole
+	var picture := rng.randi() % PICTURES.size()
+	var cells: Array = range(SLOTS)
+	_shuffle(cells, rng)
+	var holes: Array = cells.slice(0, HOLES)
+	holes.sort()
 	var glyphs: Array = GLYPHS.keys()
 	_shuffle(glyphs, rng)
-	glyphs = glyphs.slice(0, 6)
-	var cells: Array = [0, 1, 2, 3, 4, 5]
-	_shuffle(cells, rng)
+	glyphs = glyphs.slice(0, HOLES)
 	var key := {}
-	for i in 6:
-		key[glyphs[i]] = cells[i]
+	for i in HOLES:
+		key[glyphs[i]] = holes[i]
 	var tray: Array = glyphs.duplicate()
 	_shuffle(tray, rng)
-	agent_view = {"plates": plates, "tray": tray}
-	partner_view = {"sequence": seq, "piece_key": key}
+	agent_view = {"plates": plates, "rot": rot, "tray": tray, "holes": holes, "picture": picture}
+	partner_view = {"sequence": seq, "piece_key": key, "picture": picture}
+	_deal_vents(rng, burst)
+	_deal_lift(rng)
 
+# ---------------------------------------------------------------- water
+func _deal_vents(rng: RandomNumberGenerator, burst: int) -> void:
+	var used := {}
+	var serials: Array = []
+	while serials.size() < VENT_COUNT:
+		var s := "%s%s-%s" % [SER_A[rng.randi() % SER_A.size()], SER_B[rng.randi() % SER_B.size()], SER_C[rng.randi() % SER_C.size()]]
+		if not used.has(s):
+			used[s] = true
+			serials.append(s)
+	var b: int = (burst - 1) if burst > 0 else rng.randi() % VENT_COUNT
+	# ghosts: lines in other rooms whose serial is ONE lookalike character away from a serial in here.
+	# Ghost 0 is the burst serial's twin and carries the same burst signature.
+	var ghosts: Array = []
+	var bases: Array = [b]
+	var others: Array = range(VENT_COUNT).filter(func(i): return i != b)
+	_shuffle(others, rng)
+	bases.append_array(others.slice(0, GHOSTS - 1))
+	for bi in bases:
+		var g := _twin(serials[bi], used, rng)
+		used[g] = true
+		ghosts.append(g)
+	var rows: Array = []
+	for i in VENT_COUNT:
+		rows.append(_row(serials[i], rng))
+	for g in ghosts:
+		rows.append(_row(g, rng))
+	_signature(rows[b], true, rng)
+	_signature(rows[VENT_COUNT], true, rng)                 # the burst twin (other room)
+	# decoys: pressure falling only / steam rising only
+	var pool: Array = others.slice(GHOSTS - 1)
+	_signature(rows[pool[0]], false, rng)
+	rows[pool[0]]["p_trend"] = -1
+	rows[pool[1]]["s_trend"] = 1
+	rows[VENT_COUNT + 1]["s_trend"] = 1
+	_shuffle(rows, rng)
+	agent_view["vents"] = {"serials": serials}
+	partner_view["vents"] = {"rows": rows}
+
+func _row(serial: String, rng: RandomNumberGenerator) -> Dictionary:
+	return {"serial": serial, "kpa": rng.randi_range(380, 520), "p_trend": [0, 1, 0][rng.randi() % 3],
+		"steam": rng.randi_range(4, 30), "s_trend": [0, -1, 0][rng.randi() % 3]}
+
+func _signature(r: Dictionary, burst: bool, rng: RandomNumberGenerator) -> void:
+	r["p_trend"] = -1 if burst else 1
+	r["s_trend"] = 1 if burst else 0
+	r["kpa"] = rng.randi_range(150, 260) if burst else r["kpa"]
+	r["steam"] = rng.randi_range(55, 90) if burst else r["steam"]
+
+## One character swapped for its lookalike, not already used.
+func _twin(s: String, used: Dictionary, rng: RandomNumberGenerator) -> String:
+	var spots: Array = [0, 1, 3]
+	_shuffle(spots, rng)
+	for k in spots:
+		var t := s
+		t[k] = LOOK[s[k]]
+		if not used.has(t):
+			return t
+	var u := s                  # all three twins taken: change two characters
+	u[0] = LOOK[s[0]]
+	u[3] = LOOK[s[3]]
+	return u
+
+static func is_burst(r: Dictionary) -> bool:
+	return r["p_trend"] == -1 and r["s_trend"] == 1
+
+## Host rule: is vent n (1-9, the agent's key) the burst one?
+func check_vent(n: int) -> bool:
+	if n < 1 or n > VENT_COUNT:
+		return false
+	var serial: String = agent_view["vents"]["serials"][n - 1]
+	for r in partner_view["vents"]["rows"]:
+		if r["serial"] == serial:
+			return is_burst(r)
+	return false
+
+## Host/test helper: the burst vent's number.
+func burst_vent() -> int:
+	for n in range(1, VENT_COUNT + 1):
+		if check_vent(n):
+			return n
+	return 0
+
+# ---------------------------------------------------------------- elevator
+func _deal_lift(rng: RandomNumberGenerator) -> void:
+	var tags: Array = []
+	for i in BREAKERS:
+		tags.append(["L", "P", "F"][i % 3])
+	_shuffle(tags, rng)
+	var count_tag: String = ["L", "P", "F"][rng.randi() % 3]
+	var brk: Array = []
+	for i in BREAKERS:
+		brk.append({"num": i + 1, "tag": tags[i], "on": rng.randf() < 0.5})
+	# at least one counted breaker ON, and at least one counted breaker OFF (so the count matters)
+	var mine: Array = brk.filter(func(x): return x["tag"] == count_tag)
+	mine[0]["on"] = true
+	mine[1]["on"] = false
+	var order: Array = CODE_PARTS.duplicate()
+	_shuffle(order, rng)
+	agent_view["lift"] = {"floor": rng.randi_range(1, 9), "breakers": brk}
+	partner_view["lift"] = {"note": rng.randi_range(1, 9), "order": order, "count": count_tag}
+
+func breaker_count() -> int:
+	var tag: String = partner_view["lift"]["count"]
+	return agent_view["lift"]["breakers"].filter(func(x): return x["tag"] == tag and x["on"]).size()
+
+## Host rule: the 3-digit lift code (needs both views).
+func code() -> Array:
+	var c: Array = []
+	for part in partner_view["lift"]["order"]:
+		match part:
+			"floor": c.append(agent_view["lift"]["floor"])
+			"note": c.append(partner_view["lift"]["note"])
+			"breakers": c.append(breaker_count())
+	return c
+
+# ---------------------------------------------------------------- door + mosaic
 func check_plate(step: int, plate_idx: int) -> bool:
 	return agent_view["plates"][plate_idx] == partner_view["sequence"][step]
 
 ## Host-side rule: does the piece the agent holds belong in this slot?
 func check_mosaic(piece: int, slot: int) -> bool:
 	return partner_view["piece_key"][agent_view["tray"][piece]] == slot
+
+# ---------------------------------------------------------------- van-side helpers (partner_view only)
+## The serials whose telemetry shows the burst signature (one is in the agent's room, one is not).
+static func burst_serials(pv: Dictionary) -> Array:
+	var out: Array = []
+	for r in pv["vents"]["rows"]:
+		if is_burst(r):
+			out.append(r["serial"])
+	return out
+
+## The sticky note on the van's dash: digit order, the van's own digit, which breakers to count.
+static func note_text(pv: Dictionary) -> String:
+	var l: Dictionary = pv["lift"]
+	var parts: Array = []
+	for p in l["order"]:
+		match p:
+			"floor": parts.append("FLOOR SIGN")
+			"note": parts.append(str(l["note"]))
+			"breakers": parts.append("HOW MANY %s BREAKERS ARE ON" % BUS[l["count"]])
+	return "LIFT OVERRIDE:  " + "  ·  ".join(parts)
+
+## The code as the van works it out once the agent has read out the floor sign and the breakers.
+## breakers = [{num, tag, on}, ...] as the agent sees them.
+static func code_from(pv: Dictionary, floor_n: int, breakers: Array) -> Array:
+	var l: Dictionary = pv["lift"]
+	var n := 0
+	for b in breakers:
+		if b["tag"] == l["count"] and b["on"]:
+			n += 1
+	var c: Array = []
+	for p in l["order"]:
+		c.append({"floor": floor_n, "note": l["note"], "breakers": n}[p])
+	return c
+
+# ---------------------------------------------------------------- agent-side helpers (agent_view only)
+static func breaker_text(av: Dictionary) -> String:
+	var a: Array = []
+	for b in av["lift"]["breakers"]:
+		a.append("%d%s %s" % [b["num"], b["tag"], "ON" if b["on"] else "off"])
+	return "  ".join(a)
+
+func serial_of(n: int) -> String:
+	return agent_view["vents"]["serials"][n - 1]
 
 func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
 	for i in range(a.size() - 1, 0, -1):
