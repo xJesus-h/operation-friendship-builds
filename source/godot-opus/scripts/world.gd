@@ -439,10 +439,10 @@ func build() -> void:
 		box(Vector3(-0.055, -0.09, s * 1.02), Vector3(0.02, 2.02, 0.04), teal, false, 2.5, living_door)
 	box(Vector3(-0.055, -1.08, 0), Vector3(0.02, 0.04, 2.08), teal, false, 2.5, living_door)   # groove under the plates
 	box(Vector3(-0.051, -0.18, 0), Vector3(0.002, 1.7, 1.94), dark, false, 0.0, living_door)   # recessed panel behind the plate grid
-	for i in 16:   # flush inlays, all on one plane; no outline pass (its hull would stick out)
+	for i in 20:   # flush inlays, all on one plane; no outline pass (its hull would stick out)
 		@warning_ignore("integer_division")
-		var pp := Vector3(-0.053, 0.45 - (i / 4) * 0.42, -0.75 + (i % 4) * 0.5)
-		plates.append(box(pp, Vector3(0.004, 0.36, 0.36), Color(0.55, 0.6, 0.66), false, 0.0, living_door))
+		var pp := Vector3(-0.053, 0.45 - (i / 5) * 0.42, -0.8 + (i % 5) * 0.4)
+		plates.append(box(pp, Vector3(0.004, 0.32, 0.32), Color(0.55, 0.6, 0.66), false, 0.0, living_door))
 	door_light = light(Vector3(23.0, 1.5, 0), Color(0.7, 0.85, 0.85), 1.0, 8)
 	_dress()
 	white_light = light(Vector3(23.2, 1.5, 0), Color(1, 1, 1), 0.0, 14)
@@ -453,7 +453,7 @@ func plate_glyphs(ids: Array, rots: Array) -> void:
 		var tex: Texture2D = load("res://art/symbols/%s.svg" % [ids[i]])
 		var sp := Sprite3D.new()
 		sp.texture = tex
-		sp.pixel_size = 0.36 / sqrt(2.0) / tex.get_width()   # fits inside the inlay at any turn
+		sp.pixel_size = 0.32 / sqrt(2.0) / tex.get_width()   # fits inside the inlay at any turn
 		sp.shaded = false   # keep the approved teal-on-dark glyph colours
 		sp.position.x = -0.004   # 2 mm in front of the plate face
 		# face -X; roll negated so it turns clockwise like the HUD panel

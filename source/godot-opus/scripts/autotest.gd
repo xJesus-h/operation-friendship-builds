@@ -59,8 +59,8 @@ func run(boot: Node) -> void:
 	print("--- 1. skeleton")
 	ok(g.state == S.INTRO and g.time_text() == "5:00", "starts in cold open, timer 5:00")
 	ok(g.world.vents.size() == 9 and g.world.pipe != null and g.world.elev_doors.size() == 2
-		and g.world.side_door != null and g.world.living_door != null and g.world.plates.size() == 16,
-		"world has pipe, 9 vents, elevator, side door, living door with 16 plates")
+		and g.world.side_door != null and g.world.living_door != null and g.world.plates.size() == 20,
+		"world has pipe, 9 vents, elevator, side door, living door with 20 plates")
 	ok(g.hud.tag_lbl.text == "CCTV — VAN" and g.hud.dialog_lbl.text == Bot.WAKE, "HUD partner tag + wake line")
 	ok(g.hands.hands.size() == 2, "two hands on the camera")
 	adv(1.0)
@@ -310,7 +310,7 @@ func run(boot: Node) -> void:
 		uniq[id] = true
 		if "sun" in id or "cog" in id or not DoorData.SYMBOLS.has(id):
 			bad = true
-	ok(plates.size() == 16 and uniq.size() == 16 and not bad, "all 16 symbols on the door (4 x 4), no sun, no cogs")
+	ok(plates.size() == 20 and uniq.size() == 20 and not bad, "20 of the 40 symbols on the door (5 x 4), no sun, no cogs")
 	var su := {}
 	for id in seq:
 		su[id] = true
@@ -324,26 +324,35 @@ func run(boot: Node) -> void:
 		seqs[str(dd.partner_view["sequence"])] = true
 	ok(seqs.size() >= 15, "sequence is randomised per run (%d different in 20 deals)" % seqs.size())
 	var call_ok := true
-	for id: String in ["g_dot_fork_claw_up", "g_slit_tee_flat_down"]:
+	for id: String in seq:
 		var decoy: String = DoorData.SYMBOLS[id]["decoy"]
-		var fa: PackedStringArray = id.split("_")
-		var fb: PackedStringArray = decoy.split("_")
-		var nd := 0
-		for fi in fa.size():
-			if fa[fi] != fb[fi]:
-				nd += 1
-		if nd != 1 or DoorData.call_text(id) != "%s — not %s" % [DoorData.SYMBOLS[id]["name"], DoorData.SYMBOLS[decoy]["name"]]:
+		if decoy == id or not plates.has(decoy) or DoorData.call_text(id) != "%s — not %s" % [DoorData.SYMBOLS[id]["name"], DoorData.SYMBOLS[decoy]["name"]]:
 			call_ok = false
-	ok(call_ok, "call-outs warn about each symbol's lookalike (one feature away)")
-	var fam := {"dot": 0, "slit": 0}
-	var seen := {}
-	for id in plates:
-		if id.begins_with("g_") and DoorData.SYMBOLS.has(id):
-			seen[id] = true
-			fam[id.get_slice("_", 1)] += 1
-	ok(seen.size() == 16 and fam["dot"] == 8 and fam["slit"] == 8, "V6: one glyph, 16 one-feature lookalikes: two families of 8 (dot core, slit core)")
+	ok(call_ok, "every called symbol warns about its lookalike, and the lookalike is on the wall")
+	var mix_ok := true
+	var uneven := false
+	for k in 200:
+		var dd = DoorData.new()
+		var r := RandomNumberGenerator.new()
+		r.seed = k
+		dd.deal(r)
+		var pl: Array = dd.agent_view["plates"]
+		var fam := {}
+		for f: String in DoorData.FAMILIES:
+			fam[f] = 0
+		var u := {}
+		for id: String in pl:
+			u[id] = true
+			fam[id.get_slice("_", 0)] += 1
+		for f: String in DoorData.FAMILIES:
+			uneven = uneven or fam[f] != 4
+			if fam[f] < 2 or fam[f] > 6:
+				mix_ok = false
+		if u.size() != 20 or fam["grey"] < 4 or fam["alien"] < 4:
+			mix_ok = false
+	ok(mix_ok and uneven, "200 deals: 20 distinct plates, each animal 2-6, grey + alien always >= 4, not always 4 each")
 	var rots: Array = g.door.agent_view["rot"]
-	var rot_ok: bool = rots.size() == 16 and g.hud.door_panel.plate_btns[3].get_child(0).rot == rots[3]
+	var rot_ok: bool = rots.size() == 20 and g.hud.door_panel.plate_btns[3].get_child(0).rot == rots[3]
 	var rot_spread := 0
 	for rv in rots:
 		if rv > 0.3 and rv < TAU - 0.3:

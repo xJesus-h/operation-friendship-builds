@@ -153,7 +153,7 @@ func _one_run(boot: Node, seed_value: int) -> void:
 
 	# ---- DOOR: the van calls the order; the agent's plates are twisted
 	adv(4.0)
-	ok(h.state == S.DOOR and v.st() == "DOOR" and ui.door_syms.size() == 6 and ui.plate_calls.size() == 16, "agent at the door; van sees the 6-symbol order + 16 call buttons")
+	ok(h.state == S.DOOR and v.st() == "DOOR" and ui.door_syms.size() == 6 and ui.plate_calls.size() == 40, "agent at the door; van sees the 6-symbol order + 40 call buttons (whole pool)")
 	var seq: Array = v.view["sequence"]
 	ui.plate_calls[seq[0]].pressed.emit()
 	adv(1.5)
