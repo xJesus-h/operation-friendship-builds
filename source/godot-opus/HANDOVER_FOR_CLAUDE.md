@@ -116,10 +116,16 @@ the test hang instead of failing.
   (one of 8 pictures, 4×3 frame, 6 random empty holes; the van has the picture + glyph key).
 - `game.gd` is the host and the only judge: `van_request()` (digit / hold / ping / call / restart), `snapshot()`.
 - `net.gd` (ENet, port 24680): partner_view + 10 Hz snapshots to the van, requests to the host.
-- Menu: AGENT host (shows LAN IP) / VAN join (IP field) / solo agent (`partner_bot.gd`, acts only via
-  `van_request`) / solo van (`sim_agent.gd` + hidden local host). CLI: `-- --host`, `-- --join=IP`, `-- --van`.
-- Tests: `--poc-test` (agent, 142), `--van-test` (solo van, 99), `--net-test` (host + van over ENet in one
-  process, 35). Sound cues are still caption placeholders; PING is 3 per side per run.
+- Menu (`menu_ui.gd`, branch v6-lobby): PLAY TOGETHER -> HOST LOBBY / JOIN LOBBY (IP field, last IP kept in
+  user://settings.cfg with the player name) · PLAY SOLO -> agent (`partner_bot.gd`, acts only via `van_request`) /
+  van (`sim_agent.gd` + hidden local host) · QUIT. LOBBY (`lobby.gd`, host-owned state synced over the same ENet
+  link, port 24680): host address shown big, two named slots, two character cards with live cel turntables
+  (click to claim, no double claims), READY each, START (host) when both claimed + ready. The game always runs
+  on the AGENT's PC: if the host took VAN, START swaps — the guest opens a server on 24681, the host re-joins
+  it; any failure puts both back in the lobby with a message. CLI unchanged: `-- --host`, `-- --join=IP`, `-- --van`.
+- Tests: `--poc-test` (agent, 142), `--van-test` (solo van, 102), `--net-test` (host + van over ENet in one
+  process, 38), `--lobby-test` (two real Boots over ENet: lobby, names, cards, ready, START normal + swapped,
+  CCTV after start, leave/rejoin, both swap failures, 50). Dev: `--lobbyshots` (xvfb) saves build/shot_lobby_*.png. Sound cues are still caption placeholders; PING is 3 per side per run.
 
 ## Open questions with Tyrone
 - Should each of the nine vents also get a spoken radio name? (`vent_info` has room for a `name` field.)

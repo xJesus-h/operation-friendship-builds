@@ -667,7 +667,7 @@ func _lobbyshots() -> void:
 	add_child(branch)
 	get_tree().set_multiplayer(SceneMultiplayer.new(), branch.get_path())
 	var g: Node = get_script().new()
-	g.name = "B"
+	g.name = name             # same relative path as this Boot, so the RPCs line up
 	g.embedded = true
 	g.lobby_port = lobby_port
 	g.cfg_path = "user://lobbyshots_guest.cfg"
