@@ -9,6 +9,9 @@ const VanGame := preload("res://scripts/van_game.gd")
 const VanUI := preload("res://scripts/van_ui.gd")
 const VanTest := preload("res://scripts/van_autotest.gd")
 const VanRoom := preload("res://scripts/van_room.gd")
+const Net := preload("res://scripts/net.gd")
+const SimAgent := preload("res://scripts/sim_agent.gd")
+const NetTest := preload("res://scripts/net_autotest.gd")
 
 var game: Node3D
 var testing := false
@@ -18,13 +21,32 @@ var van_room: Node3D
 var van_layer: CanvasLayer
 var room_t := -1.0          # >= 0 while the van establishing shot plays
 var in_room := false        # Tab: look up from the screen into the van
+var coop_mode := false      # true = the van is a real player (host side): the solo bot stays off
+var link: Node = null       # net.gd (ENet) when hosting or joining
+var solo_vp: SubViewport    # solo VAN: the hidden local host game lives in here (not rendered)
+var solo_game: Node3D
+var room_shown := false     # the van-room intro plays once per launch
+var wait_layer: CanvasLayer
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	testing = "--poc-test" in args or "--fable-test" in args
+	if "--net-test" in args:
+		testing = true
+		var nt := NetTest.new()
+		add_child(nt)
+		nt.run.call_deferred(self)
+		return
+	if "--host" in args:
+		host_game()
+		return
+	for a in args:
+		if a.begins_with("--join"):
+			join_game(a.get_slice("=", 1) if "=" in a else "127.0.0.1")
+			return
 	if "--van" in args or "--van-test" in args or "--vanshots" in args:
 		testing = "--van-test" in args
-		restart_van(null, 0, -1, not testing)
+		restart_van(-1, not testing)
 		if testing:
 			var vt := VanTest.new()
 			add_child(vt)
@@ -58,7 +80,11 @@ func _ready() -> void:
 func _spawn() -> void:
 	game = Game.new()
 	game.test_mode = testing
+	game.coop = coop_mode
 	add_child(game)
+	if link:
+		link.game = game
+		link.send_view()          # the van gets the new run's partner_view (never agent_view)
 	# Mission 1 opens on the intro video (skippable). Tests and dev shot tools start without it.
 	var args := OS.get_cmdline_user_args()
 	if not testing and not ("--shots" in args or "--handshots" in args or "--routeshots" in args or "--artshots" in args or "--v5shots" in args or "--cutshots" in args or "--corridorshots" in args):
@@ -258,7 +284,7 @@ func _snap(shot_name: String) -> void:
 	get_viewport().get_texture().get_image().save_png("build/shot_%s.png" % shot_name)
 
 # ---------------------------------------------------------------- two sides
-## Start menu: AGENT (inside, 3D) or VAN OPERATOR (outside, CCTV screen). Same project, two scenes.
+## Start menu: AGENT hosts (shows LAN IP + port), VAN OPERATOR joins (IP field), plus the two solo modes.
 func _role_menu() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -267,52 +293,154 @@ func _role_menu() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(bg)
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.add_theme_constant_override("separation", 18)
+	box.add_theme_constant_override("separation", 14)
 	layer.add_child(box)
 	var t := Label.new()
 	t.text = "OPERATION FRIENDSHIP — MISSION 1"
 	t.add_theme_font_size_override("font_size", 40)
 	t.add_theme_color_override("font_color", Color(0.9, 0.5, 0.18))
 	box.add_child(t)
-	for pair in [["AGENT  (inside the facility)", "agent"], ["VAN OPERATOR  (CCTV, outside)", "van"]]:
+	var ip := LineEdit.new()
+	ip.text = "127.0.0.1"
+	ip.custom_minimum_size = Vector2(520, 44)
+	ip.add_theme_font_size_override("font_size", 22)
+	for pair in [["AGENT  — HOST a two-player game", "host"], ["VAN OPERATOR  — JOIN the agent at this IP:", "join"],
+			["SOLO AGENT  (bot operator)", "agent"], ["SOLO VAN OPERATOR  (simulated agent)", "van"]]:
 		var b := Button.new()
 		b.text = pair[0]
-		b.custom_minimum_size = Vector2(520, 70)
-		b.add_theme_font_size_override("font_size", 26)
-		b.pressed.connect(_pick.bind(pair[1], layer))
+		b.custom_minimum_size = Vector2(620, 58)
+		b.add_theme_font_size_override("font_size", 24)
+		b.pressed.connect(func(): _pick(pair[1], layer, ip.text))
 		box.add_child(b)
-	box.position = Vector2(640 - 260, 220)
+		if pair[1] == "join":
+			box.add_child(ip)
+	var hint := Label.new()
+	hint.text = "Two players: talk over your own voice chat. Same PC works too (127.0.0.1)."
+	hint.add_theme_color_override("font_color", Color(0.72, 0.68, 0.52))
+	box.add_child(hint)
+	box.position = Vector2(640 - 310, 120)
 
-func _pick(side: String, layer: CanvasLayer) -> void:
+func _pick(side: String, layer: CanvasLayer, ip := "127.0.0.1") -> void:
 	layer.queue_free()
-	if side == "agent":
+	match side:
+		"agent":
+			_spawn()
+		"van":
+			restart_van()
+		"host":
+			host_game()
+		"join":
+			join_game(ip)
+
+func _banner(text: String) -> void:
+	if wait_layer:
+		wait_layer.queue_free()
+	wait_layer = CanvasLayer.new()
+	add_child(wait_layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.065, 0.07)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wait_layer.add_child(bg)
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 30)
+	l.add_theme_color_override("font_color", Color(0.9, 0.5, 0.18))
+	l.position = Vector2(120, 260)
+	wait_layer.add_child(l)
+
+## AGENT = HOST. Waits for the van, then the mission starts (one shared clock on this machine).
+func host_game(port := Net.PORT) -> void:
+	coop_mode = true
+	link = Net.new()
+	link.name = "Link"
+	add_child(link)
+	if link.host(port) != OK:
+		_banner("Could not open port %d — is another game already hosting?" % port)
+		return
+	_banner("HOSTING — tell the van operator your IP:  %s   (port %d)\nSame PC: 127.0.0.1\n\nWaiting for the van to join…" % [Net.lan_ip(), port])
+	link.peer_joined.connect(_on_van_joined)
+	link.peer_left.connect(func():
+		if game:
+			game.set_caption("[VAN LINK LOST — waiting for them to rejoin]", 6.0))
+
+func _on_van_joined() -> void:
+	if wait_layer:
+		wait_layer.queue_free()
+		wait_layer = null
+	if game == null:
 		_spawn()
 	else:
-		restart_van()
+		link.send_view()     # van rejoined mid-run
 
-func restart_van(door = null, burst := 0, seed_value := -1, with_cameras := true) -> void:
+## VAN = CLIENT. Everything it shows comes from the host.
+func join_game(ip: String, port := Net.PORT) -> void:
+	link = Net.new()
+	link.name = "Link"
+	add_child(link)
+	_banner("Joining %s:%d…" % [ip, port])
+	if link.join(ip, port) != OK:
+		_banner("Could not start the connection to %s." % ip)
+		return
+	link.join_failed.connect(func(): _banner("No agent found at %s:%d. Is the agent hosting?" % [ip, port]))
+	link.peer_left.connect(func(): _banner("The agent's game closed. (Link lost)"))
+	link.view_received.connect(_on_view)
+
+func _on_view(view: Dictionary, snap: Dictionary) -> void:
+	if wait_layer:
+		wait_layer.queue_free()
+		wait_layer = null
+	van = VanGame.new()
+	van.setup(view, snap, link.request)
+	link.van = van
+	_make_van(not testing)
+
+## SOLO VAN: a hidden local host game + the scripted agent; the van UI is the exact same thin client.
+func restart_van(seed_value := -1, with_cameras := true) -> void:
+	if solo_vp:
+		solo_vp.queue_free()
+	solo_vp = SubViewport.new()
+	solo_vp.own_world_3d = true
+	solo_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	solo_vp.size = Vector2i(64, 64)
+	add_child(solo_vp)
+	solo_game = Game.new()
+	solo_game.test_mode = true        # boot ticks it; no keyboard, no mouse capture
+	solo_game.coop = true             # the human is the van: the solo bot stays off
+	solo_game.seed_value = seed_value
+	solo_vp.add_child(solo_game)
+	solo_game.sim = SimAgent.new(solo_game)
+	solo_game.skip_intro()
+	van = VanGame.new()
+	van.setup(solo_game.door.partner_view, solo_game.snapshot(), solo_game.van_request, solo_game)
+	_make_van(with_cameras and not testing)
+
+func _make_van(with_room: bool) -> void:
 	if van_layer:
 		van_layer.queue_free()
 	if van_room:
 		van_room.queue_free()
 		van_room = null
-	van = VanGame.new()
-	van.setup(door, burst, seed_value)
 	van_layer = CanvasLayer.new()
 	add_child(van_layer)
 	van_ui = VanUI.new()
 	van_layer.add_child(van_ui)
-	van_ui.setup(van, self, with_cameras and not testing)
-	if with_cameras and not testing:
-		# the operator's van: establishing shot onto her monitors, then the screen goes full-screen
+	van_ui.setup(van, self, with_room)
+	if with_room:
+		# the operator's van: establishing shot onto her monitors (first time), then the screen goes full-screen
 		van_room = VanRoom.new()
 		add_child(van_room)
 		van_room.build(van_ui)
-		room_t = 0.0
 		in_room = true
+		if room_shown:
+			room_t = -1.0
+			_set_room(false)
+		else:
+			room_shown = true
+			room_t = 0.0
 
 func _process(delta: float) -> void:
+	if solo_game and is_instance_valid(solo_game) and not testing:
+		solo_game.tick(delta)
 	if room_t >= 0.0 and van_room:
 		room_t += delta
 		van_room.intro(room_t)
