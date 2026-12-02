@@ -52,6 +52,10 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	ok(not v.view.has("plates") and not v.view.has("tray") and not v.view.has("holes") and not v.view["vents"].has("serials")
 		and not v.view["lift"].has("floor") and not v.view["lift"].has("breakers"), "the van never gets agent_view data")
 	ok(ui.menu.size() == 6 and ui.cam_views.size() == 4, "UI: 6 menu screens, 4 CCTV feeds")
+	var cam_wait := Time.get_ticks_msec()
+	while ui.cam_frames < 4 and Time.get_ticks_msec() - cam_wait < 4000:
+		await get_tree().process_frame
+	ok(ui.cam_frames >= 4, "solo van: LIVE CCTV frames arrive from the local agent's world (%d)" % ui.cam_frames)
 	ui.show_screen("HACK")
 	ok(ui.pages["HACK"].visible and not ui.pages["VENTS"].visible, "menu switches screens")
 	ui.show_screen("VENTS")

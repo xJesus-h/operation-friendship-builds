@@ -11,6 +11,7 @@ const VanTest := preload("res://scripts/van_autotest.gd")
 const VanRoom := preload("res://scripts/van_room.gd")
 const Net := preload("res://scripts/net.gd")
 const SimAgent := preload("res://scripts/sim_agent.gd")
+const Cctv := preload("res://scripts/cctv.gd")
 const NetTest := preload("res://scripts/net_autotest.gd")
 
 var game: Node3D
@@ -85,6 +86,7 @@ func _spawn() -> void:
 	if link:
 		link.game = game
 		link.send_view()          # the van gets the new run's partner_view (never agent_view)
+		_add_cctv(game, link.send_cam)   # live CCTV from the agent's world to the van
 	# Mission 1 opens on the intro video (skippable). Tests and dev shot tools start without it.
 	var args := OS.get_cmdline_user_args()
 	if not testing and not ("--shots" in args or "--handshots" in args or "--routeshots" in args or "--artshots" in args or "--v5shots" in args or "--cutshots" in args or "--corridorshots" in args):
@@ -385,6 +387,7 @@ func join_game(ip: String, port := Net.PORT) -> void:
 	link.join_failed.connect(func(): _banner("No agent found at %s:%d. Is the agent hosting?" % [ip, port]))
 	link.peer_left.connect(func(): _banner("The agent's game closed. (Link lost)"))
 	link.view_received.connect(_on_view)
+	link.cam_frame.connect(_on_cam_frame)
 
 func _on_view(view: Dictionary, snap: Dictionary) -> void:
 	print("VAN: got the run's partner_view (state %s, %.0f s left)" % [snap.get("state", "?"), snap.get("t", 0.0)])
@@ -415,6 +418,9 @@ func restart_van(seed_value := -1, with_cameras := true) -> void:
 	van = VanGame.new()
 	van.setup(solo_game.door.partner_view, solo_game.snapshot(), solo_game.van_request, solo_game)
 	_make_van(with_cameras and not testing)
+	_add_cctv(solo_game, _on_cam_frame)     # solo van: the same live frames, in-process
+	if "--vancams" in OS.get_cmdline_user_args():   # dev: open straight on the CCTV screen
+		van_ui.show_screen("CAMERAS")
 
 func _make_van(with_room: bool) -> void:
 	if van_layer:
@@ -432,6 +438,7 @@ func _make_van(with_room: bool) -> void:
 		van_room = VanRoom.new()
 		add_child(van_room)
 		van_room.build(van_ui)
+		van_room.show_cams(van_ui.cam_tex)      # the CCTV monitor in the van shows the same live feeds
 		in_room = true
 		if room_shown:
 			room_t = -1.0
@@ -474,3 +481,15 @@ func _vanshots() -> void:
 		van_ui.cam_t = 1.0
 		await _snap("van_" + s.to_lower())
 	get_tree().quit()
+
+
+# ---------------------------------------------------------------- live CCTV
+func _add_cctv(g: Node, out: Callable) -> void:
+	var c := Cctv.new()
+	c.name = "Cctv"
+	g.add_child(c)
+	c.setup(g, out)
+
+func _on_cam_frame(i: int, jpg: PackedByteArray) -> void:
+	if van_ui and is_instance_valid(van_ui):
+		van_ui.show_frame(i, jpg)

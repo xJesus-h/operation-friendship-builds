@@ -13,6 +13,7 @@ signal peer_left
 signal view_received(view: Dictionary, snap: Dictionary)
 signal joined
 signal join_failed
+signal cam_frame(cam: int, jpg: PackedByteArray)
 
 var is_host := false
 var game: Node = null            # host: the authoritative game (set by boot on every spawn)
@@ -20,6 +21,7 @@ var van: RefCounted = null       # client: the van model (snapshots go into it)
 var peer_id := 0                 # host: the van's peer id (one van only)
 var snap_t := 0.0
 var requests := 0                # host: requests received (tests)
+var cam_rx := 0                  # van: live CCTV frames received (tests)
 
 func host(port := PORT) -> int:
 	var peer := ENetMultiplayerPeer.new()
@@ -111,3 +113,14 @@ func rx_view(view: Dictionary, snap: Dictionary) -> void:
 func rx_snap(snap: Dictionary) -> void:
 	if van:
 		van.set_snap(snap)
+
+# ---------------------------------------------------------------- live CCTV (host -> van), channel 2
+## Host: one JPEG frame from one of the real cameras in the agent's world (cctv.gd calls this).
+func send_cam(cam: int, jpg: PackedByteArray) -> void:
+	if is_host and peer_id != 0:
+		rx_cam.rpc_id(peer_id, cam, jpg)
+
+@rpc("authority", "call_remote", "unreliable_ordered", 2)
+func rx_cam(cam: int, jpg: PackedByteArray) -> void:
+	cam_rx += 1
+	cam_frame.emit(cam, jpg)
