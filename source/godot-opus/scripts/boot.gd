@@ -450,7 +450,7 @@ func _on_swap_answer(ok: bool) -> void:
 	if not ok:
 		swap_gen += 1
 		lobby.reopen()
-		menu.show_lobby(lobby, "Role swap failed: your friend's PC couldn't open port %d. Try again, or take the AGENT card yourself." % (lobby_port + 1))
+		_show_menu().show_lobby(lobby, "Role swap failed: your friend's PC couldn't open port %d. Try again, or take the AGENT card yourself." % (lobby_port + 1))
 		return
 	swap_gen += 1             # the answer came: its own timeout is void
 	var ip: String = link.peer_address()
@@ -472,16 +472,19 @@ func _swap_failed_host(why: String) -> void:
 ## GUEST: the host pressed START.
 func _on_lobby_start(mode: String, port: int) -> void:
 	if mode == "normal":
-		menu.show_wait("Starting — the agent's game is loading…")
+		if menu and lobby:        # (rx_view may already have built the van: this handler is deferred)
+			menu.show_wait("Starting — the agent's game is loading…")
 		return                    # rx_view -> _on_view builds the van
+	if lobby == null:
+		return
 	swap_gen += 1
 	var gen := swap_gen
-	menu.show_wait("Swapping roles…\nYou're the AGENT: the game runs on your PC.")
+	_show_menu().show_wait("Swapping roles…\nYou're the AGENT: the game runs on your PC.")
 	var srv := ENetMultiplayerPeer.new()
 	if srv.create_server(port, 1) != OK:
 		lobby.answer_swap(false)
 		lobby.phase = "lobby"
-		menu.show_lobby(lobby, "Role swap failed: couldn't open port %d on your PC. Ask the host to take the AGENT card, or try again." % port)
+		_show_menu().show_lobby(lobby, "Role swap failed: couldn't open port %d on your PC. Ask the host to take the AGENT card, or try again." % port)
 		return
 	lobby.answer_swap(true)
 	await get_tree().create_timer(0.3).timeout      # let the answer leave before the lobby link goes
