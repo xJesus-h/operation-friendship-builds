@@ -29,6 +29,8 @@ ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0 / O / 1 / I
 CODE_LEN = 6
 MAX_ROOMS = 200
 MAX_CONNS = 1000
+MAX_CONNS_PER_IP = 16       # one player needs 1; a household or the role swap needs a few
+MAX_ROOMS_PER_IP = 4
 MAX_MSG = 4 * 1024 * 1024
 ROOM_IDLE = 6 * 3600          # s without forwarded traffic before a room is closed
 HELLO_TIMEOUT = 30.0          # s to send host / join after connecting
@@ -83,6 +85,8 @@ class Conn:
         self.room = None
         self.role = ""
         self.closed = False
+        self.ip = ""
+        self.counted = False
         self.tokens = float(BURST)
         self.t = time.monotonic()
 
@@ -153,6 +157,10 @@ class Relay:
     def __init__(self):
         self.rooms = {}
         self.conns = set()
+        self.per_ip = {}
+
+    def rooms_of(self, ip: str) -> int:
+        return sum(1 for r in self.rooms.values() if r.host.ip == ip)
 
     def new_code(self) -> str:
         while True:
@@ -171,6 +179,12 @@ class Relay:
         try:
             if not await self.handshake(c):
                 return
+            if self.per_ip.get(c.ip, 0) >= MAX_CONNS_PER_IP:
+                log.info("connection refused: too many from one address")
+                await c.close(1008, "too many connections")
+                return
+            self.per_ip[c.ip] = self.per_ip.get(c.ip, 0) + 1
+            c.counted = True
             await self.serve(c)
         except (asyncio.IncompleteReadError, ConnectionError, asyncio.TimeoutError, asyncio.LimitOverrunError):
             pass
@@ -180,6 +194,10 @@ class Relay:
             log.exception("unexpected error")
         finally:
             self.conns.discard(c)
+            if c.counted:
+                self.per_ip[c.ip] -= 1
+                if self.per_ip[c.ip] <= 0:
+                    del self.per_ip[c.ip]
             await self.leave(c)
             c.abort()
 
@@ -198,6 +216,11 @@ class Relay:
                       + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n" + body)
             await c.w.drain()
             return False
+        # Behind Caddy/nginx the peer is the proxy; the real client is the last X-Forwarded-For hop
+        # (the proxy appends it, so a client can't spoof that entry). Direct connections use the socket.
+        fwd = hdr.get("x-forwarded-for", "").split(",")[-1].strip()
+        peer = c.w.get_extra_info("peername")
+        c.ip = fwd or (peer[0] if peer else "-")
         if hdr.get("sec-websocket-version") != "13":
             c.w.write(b"HTTP/1.1 426 Upgrade Required\r\nSec-WebSocket-Version: 13\r\nContent-Length: 0\r\n\r\n")
             await c.w.drain()
@@ -250,6 +273,9 @@ class Relay:
             await self.fail(c, "This game version doesn't match the relay. Update the game.")
             return
         if op == "host":
+            if self.rooms_of(c.ip) >= MAX_ROOMS_PER_IP:
+                await self.fail(c, "Too many open rooms from your network. Close one and try again.")
+                return
             if len(self.rooms) >= MAX_ROOMS:
                 log.info("host refused: relay full (%d rooms)", len(self.rooms))
                 await self.fail(c, "The online relay is full right now. Try again in a few minutes.")
@@ -304,19 +330,25 @@ class Relay:
     async def keeper(self) -> None:
         while True:
             await asyncio.sleep(PING_EVERY)
-            now = time.monotonic()
-            for room in [r for r in self.rooms.values() if now - r.last > ROOM_IDLE]:
-                log.info("room %s expired (idle)", room.code)
-                for c in (room.guest, room.host):
-                    if c is not None:
-                        await c.close(1001, "room expired")
-                self.rooms.pop(room.code, None)
-            for c in list(self.conns):
-                if c.room is not None and not c.closed:
-                    try:
-                        c.w.write(frame(9, b"k"))      # tiny; no drain, a stalled peer can't block this loop
-                    except Exception:
-                        c.abort()
+            try:
+                await self.sweep()
+            except Exception:
+                log.exception("keeper error")      # never let housekeeping die
+
+    async def sweep(self) -> None:
+        now = time.monotonic()
+        for room in [r for r in self.rooms.values() if now - r.last > ROOM_IDLE]:
+            log.info("room %s expired (idle)", room.code)
+            self.rooms.pop(room.code, None)
+            for c in (room.guest, room.host):
+                if c is not None:            # in the background: a stalled socket can't hold up the sweep
+                    asyncio.ensure_future(c.close(1001, "room expired"))
+        for c in list(self.conns):
+            if c.room is not None and not c.closed:
+                try:
+                    c.w.write(frame(9, b"k"))      # tiny; no drain, a stalled peer can't block this loop
+                except Exception:
+                    c.abort()
 
 
 async def main(host: str, port: int) -> None:
