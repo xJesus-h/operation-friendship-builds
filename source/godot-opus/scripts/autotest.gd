@@ -323,13 +323,25 @@ func run(boot: Node) -> void:
 		dd.deal(r)
 		seqs[str(dd.partner_view["sequence"])] = true
 	ok(seqs.size() >= 15, "sequence is randomised per run (%d different in 20 deals)" % seqs.size())
-	ok(DoorData.call_text("alien_squinty") == "Squinty Moustache — not Wide Eyes"
-		and DoorData.call_text("spiral_tight") == "Tight Spiral Eye (extra turn) — not Plain Spiral Eye",
-		"call-outs warn about each symbol's lookalike")
-	var fam := {"spiral": 0, "alien": 0}
+	var call_ok := true
+	for id: String in ["g_dot_fork_claw_up", "g_slit_tee_flat_down"]:
+		var decoy: String = DoorData.SYMBOLS[id]["decoy"]
+		var fa: PackedStringArray = id.split("_")
+		var fb: PackedStringArray = decoy.split("_")
+		var nd := 0
+		for fi in fa.size():
+			if fa[fi] != fb[fi]:
+				nd += 1
+		if nd != 1 or DoorData.call_text(id) != "%s — not %s" % [DoorData.SYMBOLS[id]["name"], DoorData.SYMBOLS[decoy]["name"]]:
+			call_ok = false
+	ok(call_ok, "call-outs warn about each symbol's lookalike (one feature away)")
+	var fam := {"dot": 0, "slit": 0}
+	var seen := {}
 	for id in plates:
-		fam[id.get_slice("_", 0)] += 1
-	ok(fam["spiral"] == 8 and fam["alien"] == 8, "V6: two lookalike families of 8 (spiral eyes, alien faces)")
+		if id.begins_with("g_") and DoorData.SYMBOLS.has(id):
+			seen[id] = true
+			fam[id.get_slice("_", 1)] += 1
+	ok(seen.size() == 16 and fam["dot"] == 8 and fam["slit"] == 8, "V6: one glyph, 16 one-feature lookalikes: two families of 8 (dot core, slit core)")
 	var rots: Array = g.door.agent_view["rot"]
 	var rot_ok: bool = rots.size() == 16 and g.hud.door_panel.plate_btns[3].get_child(0).rot == rots[3]
 	var rot_spread := 0

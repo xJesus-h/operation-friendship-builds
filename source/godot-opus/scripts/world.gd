@@ -400,30 +400,65 @@ func build() -> void:
 	jammed_bar.rotation.x = 0.5
 	jammed_bar.visible = false
 
-	# the living door: Meshy model (stone slab if it fails to load), 16 cold metal plates
+	# the living door: stepped stone frame around a recessed slab, 16 cold metal plates
+	# local space: floor y = -1.4, ceiling y = 1.6, wall face x = 0.15, front limit x = -0.25
 	living_door = Node3D.new()
 	living_door.position = Vector3(23.85, 1.4, 0)
 	add_child(living_door)
-	var plate_x := -0.29   # just in front of the model's front face (local x = -0.25)
-	var door_ps: PackedScene = load("res://art/meshy/door/living_door.glb")
-	if door_ps:
-		# model AABB 1.76 x 1.90 x 1.06, front +Z -> 3.4 wide, floor to 2.95 (ceiling at 3.0), 0.5 deep, front to -X
-		var dm: Node3D = door_ps.instantiate()
-		dm.position = Vector3(0, 0.075, 0)   # 0.95 * 2.95 / 1.9 - 1.4: model bottom on the floor
-		dm.rotation.y = -PI / 2
-		dm.scale = Vector3(3.4 / 1.76, 2.95 / 1.9, 0.5 / 1.06)
-		living_door.add_child(dm)
-		_toon_tex(dm, HERO_GROW)
-	else:
-		plate_x = -0.17
-		hero(box(Vector3.ZERO, Vector3(0.3, 2.8, 3.4), Color(0.45, 0.42, 0.36), true, 0.0, living_door))
-	for i in 16:
+	var stone := Color(0.56, 0.56, 0.55)
+	var dark := Color(0.36, 0.36, 0.36)
+	var teal := Color(0.2, 0.95, 0.9)
+	# static concrete frame (world space, stays put when the slab opens): z -2..2, y 0..3, backs at x = 24
+	for i in 5:   # corbelled jambs, stepping out towards the walls, a teal groove on each step
+		var d := 0.3 + i * 0.06
+		for s in [-1.0, 1.0]:
+			hero(box(Vector3(24.0 - d / 2, 1.3, s * (1.19 + i * 0.18)), Vector3(d, 2.6, 0.18), dark if i % 2 else stone, true))
+			box(Vector3(24.0 - d, 1.3, s * (1.125 + i * 0.18)), Vector3(0.01, 2.6, 0.015), teal, false, 2.0)
+	hero(box(Vector3(23.55, 2.8, 0), Vector3(0.3, 0.4, 4.0), stone, true))   # lintel; the slab + plates slide up behind it (x > 23.7)
+	box(Vector3(23.39, 2.8, 0), Vector3(0.02, 0.32, 3.8), dark, true)   # sunk band on the lintel face
+	box(Vector3(23.4, 2.62, 0), Vector3(0.01, 0.015, 3.8), teal, false, 2.0)
+	for u in 9:   # step-fret (greca): three stairs + a hook per unit, [z, y, w, h] from the unit's corner
+		for r in [[0.04, 0.04, 0.08, 0.08], [0.12, 0.08, 0.08, 0.16], [0.2, 0.12, 0.08, 0.24], [0.3, 0.22, 0.12, 0.04], [0.34, 0.15, 0.04, 0.1]]:
+			box(Vector3(23.365, 2.68 + r[1], -1.78 + u * 0.4 + r[0]), Vector3(0.03, r[3], r[2]), stone, true)
+	for s in [-1.0, 1.0]:   # rows of carved glyph blocks down two of the jamb steps
+		for j in [2, 4]:
+			for k in 7:
+				box(Vector3(23.69 - j * 0.06, 0.55 + k * 0.3, s * (1.19 + j * 0.18)), Vector3(0.02, 0.2, 0.1), dark, true)
+				box(Vector3(23.675 - j * 0.06, 0.55 + k * 0.3, s * (1.19 + j * 0.18)), Vector3(0.02, 0.07, 0.05), stone, true)
+	for i in 3:   # stepped base plinth in front of the slab (slab rises behind it)
+		var d := 0.14 + i * 0.13
+		hero(box(Vector3(23.8 - d / 2, 0.18 - i * 0.06, 0), Vector3(d, 0.36 - i * 0.12, 3.3 + i * 0.3), stone if i % 2 else dark, true))
+	# moving slab (under living_door), edges tucked into the jambs
+	hero(box(Vector3(0.05, -0.1, 0), Vector3(0.2, 2.6, 2.24), stone, true, 0.0, living_door))
+	for k in 8:   # ring relief above the plates, glowing core
+		var a := k * TAU / 8.0
+		box(Vector3(-0.08, 0.9 + sin(a) * 0.13, cos(a) * 0.13), Vector3(0.06, 0.07, 0.07), dark, true, 0.0, living_door).rotation.x = a
+	box(Vector3(-0.07, 0.9, 0), Vector3(0.04, 0.08, 0.08), teal, false, 2.5, living_door)
+	for s in [-1.0, 1.0]:   # veins: out from the ring, down both sides of the plates
+		box(Vector3(-0.055, 0.9, s * 0.61), Vector3(0.02, 0.04, 0.82), teal, false, 2.5, living_door)
+		box(Vector3(-0.055, -0.09, s * 1.02), Vector3(0.02, 2.02, 0.04), teal, false, 2.5, living_door)
+	box(Vector3(-0.055, -1.08, 0), Vector3(0.02, 0.04, 2.08), teal, false, 2.5, living_door)   # groove under the plates
+	box(Vector3(-0.051, -0.18, 0), Vector3(0.002, 1.7, 1.94), dark, false, 0.0, living_door)   # recessed panel behind the plate grid
+	for i in 16:   # flush inlays, all on one plane; no outline pass (its hull would stick out)
 		@warning_ignore("integer_division")
-		var pp := Vector3(plate_x, 0.75 - (i / 4) * 0.45, -0.75 + (i % 4) * 0.5)
-		plates.append(box(pp, Vector3(0.06, 0.38, 0.38), Color(0.55, 0.6, 0.66), true, 0.0, living_door))
-	door_light = light(Vector3(23.0, 1.5, 0), Color(0.2, 0.9, 0.85), 2.0, 8)
+		var pp := Vector3(-0.053, 0.45 - (i / 4) * 0.42, -0.75 + (i % 4) * 0.5)
+		plates.append(box(pp, Vector3(0.004, 0.36, 0.36), Color(0.55, 0.6, 0.66), false, 0.0, living_door))
+	door_light = light(Vector3(23.0, 1.5, 0), Color(0.7, 0.85, 0.85), 1.0, 8)
 	_dress()
 	white_light = light(Vector3(23.2, 1.5, 0), Color(1, 1, 1), 0.0, 14)
+
+## Each plate's glyph on its front face (ids/angles from door.agent_view, set once after the deal).
+func plate_glyphs(ids: Array, rots: Array) -> void:
+	for i in plates.size():
+		var tex: Texture2D = load("res://art/symbols/%s.svg" % [ids[i]])
+		var sp := Sprite3D.new()
+		sp.texture = tex
+		sp.pixel_size = 0.36 / sqrt(2.0) / tex.get_width()   # fits inside the inlay at any turn
+		sp.shaded = false   # keep the approved teal-on-dark glyph colours
+		sp.position.x = -0.004   # 2 mm in front of the plate face
+		# face -X; roll negated so it turns clockwise like the HUD panel
+		sp.rotation = Vector3(0, -PI / 2, -float(rots[i]))
+		plates[i].add_child(sp)
 
 ## Pouring water: columns wobble, chunks fall and loop, foam rings pulse on the surface.
 func animate_pour(t: float, on: bool, level: float) -> void:
@@ -614,25 +649,6 @@ func _toonify(n: Node, grow: float, grade := false) -> void:
 			mi.set_surface_override_material(si, m)
 	for c in n.get_children():
 		_toonify(c, grow, grade)
-
-## Textured models (Meshy): toon + outline like _toonify, but keep the albedo/emission textures.
-func _toon_tex(n: Node, grow: float) -> void:
-	if n is MeshInstance3D:
-		var mi: MeshInstance3D = n
-		for si in mi.mesh.get_surface_count():
-			var src := mi.get_active_material(si) as BaseMaterial3D
-			if src == null:
-				continue
-			var m := mat(src.albedo_color, true)
-			m.albedo_texture = src.albedo_texture
-			m.emission_enabled = src.emission_enabled
-			m.emission = src.emission
-			m.emission_texture = src.emission_texture
-			m.emission_energy_multiplier = src.emission_energy_multiplier
-			m.next_pass.grow_amount = grow
-			mi.set_surface_override_material(si, m)
-	for c in n.get_children():
-		_toon_tex(c, grow)
 
 ## Fire: flames flicker in scale (same wobble as the pours), embers rise and loop.
 func animate_fire(t: float) -> void:
