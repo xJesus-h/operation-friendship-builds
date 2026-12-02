@@ -1,0 +1,133 @@
+extends RefCounted
+## SOLO VAN mode: a scripted field agent playing the (hidden) host game. It reads ONLY door.agent_view,
+## reads out what it sees as radio text (placeholder captions, no voice), and acts only on what the van
+## "says": the van's CALL clicks (van_request "call") stand in for the van's voice. The host still judges.
+
+const DoorData := preload("res://scripts/door_data.gd")
+const World := preload("res://scripts/world.gd")
+
+const ROUTE_T := 24.0            # seconds of HELD lift the crawl / jump / shimmy takes
+const REACT := 1.2               # the agent's reaction time to a call
+
+var g: Node                      # host game
+var av: Dictionary
+var heard: Array = []
+var said := {}
+var wait := 0.0
+var route_t := 0.0
+var stuck_said := false
+var piece := -1
+var placed := {}
+
+func _init(game: Node) -> void:
+	g = game
+	av = game.door.agent_view
+
+func hear(a: Dictionary) -> void:
+	heard.append(a)
+
+func radio(t: String) -> void:
+	g.radio.append("AGENT: \"%s\"" % t)
+
+func _once(id: String, t: String) -> void:
+	if not said.has(id):
+		said[id] = true
+		radio(t)
+
+func tick(d: float) -> void:
+	wait = max(0.0, wait - d)
+	var S = g.S
+	match g.state:
+		S.INTRO, S.CUTSCENE:
+			g.skip_intro()
+		S.PIPE:
+			_once("pipe", "…ugh. I'm pinned under a pipe and the water's rising. Lifting it — talk to me.")
+			g.in_e = true
+		S.VENTS:
+			g.in_e = false
+			var ser: Array = av["vents"]["serials"]
+			var parts: Array = []
+			for i in ser.size():
+				parts.append("%d: %s" % [i + 1, ser[i]])
+			_once("vents", "I'm up. Nine vents, ALL steaming — can't see which one's blowing. Serials on them — " + ",  ".join(parts) + ". Which one?")
+			_answer("vent")
+		S.ELEVATOR:
+			var lift: Dictionary = av["lift"]
+			_once("lift", "Lift's coming down on me! Floor sign says SUBLEVEL %d. Breaker panel: %s." % [lift["floor"], DoorData.breaker_text(av)])
+			_route(d)
+		S.DOOR_WALK:
+			g.in_e = false
+			if not said.has("walk"):
+				said["walk"] = true
+				wait = 2.0                     # walking up the corridor
+			elif wait <= 0.0 and not said.has("touch"):
+				said["touch"] = true
+				g.player.position = World.POS_DOOR + Vector3(-1.5, 0, 0)
+				g.press_interact()
+				radio("There's a DOOR. Sixteen plates on it, every one twisted round a different way. Call them — one at a time.")
+		S.DOOR:
+			_answer("plate")
+		S.MOSAIC:
+			if piece < 0 or placed.has(piece):
+				for p in av["tray"].size():
+					if not placed.has(p):
+						piece = p
+						break
+				radio("Piece %s: %s. Where does it go?" % [DoorData.PIECE_NAMES[piece], DoorData.GLYPHS[av["tray"][piece]]])
+			_answer("slot")
+	heard = heard.filter(func(a): return a.get("kind", "") in ["vent", "plate", "slot"])
+
+## Act on the van's calls for the current beat (one per reaction time).
+func _answer(kind: String) -> void:
+	if heard.is_empty() or wait > 0.0:
+		return
+	var a: Dictionary = heard.pop_front()
+	if a.get("kind", "") != kind:
+		radio("What? I'm not on that.")
+		return
+	wait = REACT
+	match kind:
+		"vent":
+			var n: int = av["vents"]["serials"].find(a["value"]) + 1
+			if n <= 0:
+				radio("There's no %s on any vent in here." % a["value"])
+			else:
+				radio("Shutting vent %d — %s." % [n, a["value"]])
+				g.press_vent(n)
+		"plate":
+			var idx: int = av["plates"].find(a["value"])
+			if idx >= 0:
+				g.press_plate(idx)
+		"slot":
+			if piece >= 0 and g.place_mosaic(piece, int(a["value"])):
+				placed[piece] = true
+				radio("It's in.")
+			else:
+				radio("Spat it back out! Wrong hole.")
+
+## Elevator: side door once the van's code is in; crawl only while the van holds the lift; then jam.
+func _route(d: float) -> void:
+	if not g.code_ok:
+		return
+	if not g.side_open:
+		g.player.position = World.POS_SIDE_DOOR + Vector3(0, 0, 1)
+		g._do("side")
+		radio("Side door's open — going in. HOLD that lift!")
+		return
+	if not g.has_crowbar:
+		if g.lift_held:
+			route_t += d
+			stuck_said = false
+		elif not stuck_said and route_t > 0.0:
+			stuck_said = true
+			radio("It's slipping — I'm frozen in here! Hold it!")
+		g.route_crawled = route_t > ROUTE_T * 0.3
+		g.route_jumped = route_t > ROUTE_T * 0.6
+		g.route_shimmied = route_t > ROUTE_T * 0.9
+		if route_t >= ROUTE_T:
+			g.player.position = World.POS_CROWBAR
+			g._do("crowbar")
+			radio("Got the crowbar. Jamming the lift — keep it held!")
+		return
+	g.player.position = World.POS_PANEL + Vector3(0, 0, -1)
+	g.in_e = true          # hold E; the host only lets the jam progress while the lift is held
