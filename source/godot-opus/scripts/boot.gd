@@ -8,11 +8,16 @@ const World := preload("res://scripts/world.gd")
 const VanGame := preload("res://scripts/van_game.gd")
 const VanUI := preload("res://scripts/van_ui.gd")
 const VanTest := preload("res://scripts/van_autotest.gd")
+const VanRoom := preload("res://scripts/van_room.gd")
 
 var game: Node3D
 var testing := false
 var van: VanGame
 var van_ui: Control
+var van_room: Node3D
+var van_layer: CanvasLayer
+var room_t := -1.0          # >= 0 while the van establishing shot plays
+var in_room := false        # Tab: look up from the screen into the van
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -287,15 +292,48 @@ func _pick(side: String, layer: CanvasLayer) -> void:
 		restart_van()
 
 func restart_van(door = null, burst := 0, seed_value := -1, with_cameras := true) -> void:
-	if van_ui:
-		van_ui.get_parent().queue_free()
+	if van_layer:
+		van_layer.queue_free()
+	if van_room:
+		van_room.queue_free()
+		van_room = null
 	van = VanGame.new()
 	van.setup(door, burst, seed_value)
-	var layer := CanvasLayer.new()
-	add_child(layer)
+	van_layer = CanvasLayer.new()
+	add_child(van_layer)
 	van_ui = VanUI.new()
-	layer.add_child(van_ui)
+	van_layer.add_child(van_ui)
 	van_ui.setup(van, self, with_cameras and not testing)
+	if with_cameras and not testing:
+		# the operator's van: establishing shot onto her monitors, then the screen goes full-screen
+		van_room = VanRoom.new()
+		add_child(van_room)
+		van_room.build(van_ui)
+		room_t = 0.0
+		in_room = true
+
+func _process(delta: float) -> void:
+	if room_t >= 0.0 and van_room:
+		room_t += delta
+		van_room.intro(room_t)
+		if room_t >= 4.6:
+			room_t = -1.0
+			_set_room(false)
+
+## true = look at the van (UI on the centre monitor), false = UI full-screen to play.
+func _set_room(on: bool) -> void:
+	if van_room == null:
+		return
+	in_room = on
+	van_ui.reparent(van_room.screen_vp if on else van_layer, false)
+	van_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if on:
+		van_room.seat_view()
+		van_room.cam.make_current()
+
+func _unhandled_key_input(ev: InputEvent) -> void:
+	if van_room and room_t < 0.0 and ev.pressed and not ev.echo and (ev as InputEventKey).keycode == KEY_TAB:
+		_set_room(not in_room)
 
 ## Dev tool: `-- --vanshots` (xvfb) — one screenshot per van screen.
 func _vanshots() -> void:
