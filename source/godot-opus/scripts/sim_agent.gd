@@ -18,6 +18,8 @@ var route_t := 0.0
 var stuck_said := false
 var piece := -1
 var placed := {}
+var bleed := -1                   # vent index the van told us to bleed
+var last_lamps := ""
 
 func _init(game: Node) -> void:
 	g = game
@@ -44,12 +46,22 @@ func tick(d: float) -> void:
 			_once("pipe", "…ugh. I'm pinned under a pipe and the water's rising. Lifting it — talk to me.")
 			g.in_e = true
 		S.VENTS:
-			g.in_e = false
 			var leak: int = av["vents"]["leak"]
 			_once("vents", "Pipe %d is pouring! Serial on it: %s." % [leak + 1, av["vents"]["serials"][leak]])
+			g.in_e = bleed >= 0
+			if bleed >= 0:
+				var vp: Vector3 = g.world.vent_info[bleed]["pos"]
+				g.player.position = Vector3(vp.x, 0, vp.z)
+			_answer("bleed")
 		S.ELEVATOR:
-			var lift: Dictionary = av["lift"]
-			_once("lift", "Lift's coming down on me! Floor sign says SUBLEVEL %d. Breaker panel: %s." % [lift["floor"], DoorData.breaker_text(av)])
+			g.in_e = false
+			if not g.code_ok:
+				g.player.position = World.POS_BREAKERS
+				var lamps_now := DoorData.lamps_text(av)
+				if lamps_now != last_lamps:
+					last_lamps = lamps_now
+					radio("Breaker lamps: " + lamps_now)
+				_answer("flip")
 			_route(d)
 		S.DOOR_WALK:
 			g.in_e = false
@@ -71,7 +83,7 @@ func tick(d: float) -> void:
 						break
 				radio("Piece %s: %s. Where does it go?" % [DoorData.PIECE_NAMES[piece], DoorData.GLYPHS[av["tray"][piece]]])
 			_answer("slot")
-	heard = heard.filter(func(a): return a.get("kind", "") in ["plate", "slot"])
+	heard = heard.filter(func(a): return a.get("kind", "") in ["bleed", "flip", "plate", "slot"])
 
 ## Act on the van's calls for the current beat (one per reaction time).
 func _answer(kind: String) -> void:
@@ -83,6 +95,14 @@ func _answer(kind: String) -> void:
 		return
 	wait = REACT
 	match kind:
+		"bleed":
+			bleed = av["vents"]["serials"].find(a["value"])
+			if bleed < 0:
+				radio("There's no %s on any vent in here." % a["value"])
+			else:
+				radio("Under %s — bleeding it!" % a["value"])
+		"flip":
+			g.flip_breaker(int(a["value"]))
 		"plate":
 			var idx: int = av["plates"].find(a["value"])
 			if idx >= 0:
@@ -94,7 +114,7 @@ func _answer(kind: String) -> void:
 			else:
 				radio("Spat it back out! Wrong hole.")
 
-## Elevator: side door once the van's code is in; crawl only while the van holds the lift; then jam.
+## Elevator: side door once LIFT power is on; crawl only while the van holds the lift; then jam.
 func _route(d: float) -> void:
 	if not g.code_ok:
 		return

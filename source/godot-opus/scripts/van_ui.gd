@@ -2,7 +2,7 @@ extends Control
 ## VAN operator's computer (V6, thin client): menu bar (CAMERAS / VENTS / HACK / DOOR / MOSAIC / RADIO),
 ## one screen at a time, the SHARED timer (host's clock), objective, event log from the host.
 ## Shows ONLY partner_view + the host snapshot. Every button is a request to the host.
-## Mouse driven; Space = HOLD the lift brake, 1-9 = keypad (HACK), P = ping, R = restart when it's over.
+## Mouse driven; Space = HOLD the lift brake (HACK) / CRANK (VENTS), P = ping, R = restart when it's over.
 ## Look: cel-style flat panels, black borders, teal metal + rusty orange + khaki to match the soldier/room.
 
 const VanGame := preload("res://scripts/van_game.gd")
@@ -32,12 +32,15 @@ var cam_views: Array = []
 var cam_t := 0.0
 var cam_live := true
 # per-screen widgets
-var vent_code: Array = ["_", "_", "_"]   # typed serial, "_" = not set
-var vent_lbl: Label
-var vent_close: Button
+var vent_steps: Label
+var valve_btns := {}             # serial -> valve button on the manifold
+var main_btns: Array = []        # MAIN A/B/C open/shut toggles
+var press_bars: Array = []       # pressure bar per main
+var crank_btn: Button
+var crank_bar: ProgressBar
 var vent_status: Label
-var note_lbl: Label
-var code_lbl: Label
+var hack_steps: Label
+var meter_lbl: Label
 var hold_bar: ColorRect
 var hold_green: ColorRect
 var hold_marker: ColorRect
@@ -252,56 +255,87 @@ func _tick_cams(delta: float) -> void:
 		lb.text = ("● REC  LIVE" if fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.6 else "   REC  LIVE") if live else "NO SIGNAL"
 		lb.add_theme_color_override("font_color", C_RED if not live else Color(1, 0.3, 0.25))
 
-## VENTS: a keypad. The agent reads out the pouring pipe's serial; the van types it and closes that valve.
+## VENTS: valve manifold. 3 mains x 3 valves (serials only), each main's BLEED tap, pressure gauges.
+## The agent sees which pipe pours; the van sees the plumbing. Select valve -> shut its main -> agent bleeds
+## the main it overflows into -> hold CRANK till the seized valve turns.
 func _build_vents(page: VBoxContainer) -> void:
-	page.add_child(_lbl("The agent can see which pipe is pouring. He reads you its serial; type it and CLOSE. Another pipe's serial bursts that pipe too.", 16))
-	vent_lbl = _lbl("_ _ - _", 40, Color.WHITE)
-	page.add_child(vent_lbl)
-	var chars: Array = vg.view["vents"]["chars"]
-	for pos in 3:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 6)
-		page.add_child(row)
-		for c: String in chars[pos]:
-			var b := _btn(c, _vent_key.bind(pos, c), 24)
-			b.custom_minimum_size = Vector2(60, 50)
+	vent_steps = _lbl("", 17, Color(0.85, 0.95, 0.9))
+	page.add_child(vent_steps)
+	var grid := HBoxContainer.new()
+	grid.add_theme_constant_override("separation", 40)
+	page.add_child(grid)
+	var v: Dictionary = vg.view["vents"]
+	for m in 3:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 6)
+		grid.add_child(col)
+		col.add_child(_lbl("MAIN %s" % "ABC"[m], 22, C_ORANGE))
+		var mb := _btn("OPEN", vg.main.bind(m), 18)
+		mb.custom_minimum_size = Vector2(220, 40)
+		col.add_child(mb)
+		main_btns.append(mb)
+		var pb := ProgressBar.new()
+		pb.max_value = 1.0
+		pb.show_percentage = false
+		pb.custom_minimum_size = Vector2(220, 16)
+		col.add_child(pb)
+		press_bars.append(pb)
+		col.add_child(_lbl("shut → backs up into MAIN %s" % "ABC"[Game.overflow_of(m)], 14, C_KHAKI))
+		for s: String in v["mains"][m]:
+			var row := HBoxContainer.new()
+			col.add_child(row)
+			var b := _btn(s, vg.select.bind(s), 22)
+			b.toggle_mode = true
+			b.custom_minimum_size = Vector2(120, 44)
 			row.add_child(b)
-	var act := HBoxContainer.new()
-	act.add_theme_constant_override("separation", 6)
-	page.add_child(act)
-	act.add_child(_btn("CLEAR", _vent_clear, 20))
-	vent_close = _btn("CLOSE VALVE", _vent_send, 20)
-	act.add_child(vent_close)
+			valve_btns[s] = b
+			if s == v["bleed"][m]:
+				if vg.solo:
+					row.add_child(_btn("BLEED ▸ tell agent", func(): vg.request("call", {"kind": "bleed", "value": s}), 14))
+				else:
+					row.add_child(_lbl("BLEED", 16, C_TEAL.lightened(0.4)))
+	crank_btn = _btn("CRANK (hold)", func(): pass, 22)
+	crank_btn.button_down.connect(func(): vg.crank(true))
+	crank_btn.button_up.connect(func(): vg.crank(false))
+	crank_btn.custom_minimum_size = Vector2(260, 54)
+	page.add_child(crank_btn)
+	crank_bar = ProgressBar.new()
+	crank_bar.max_value = 1.0
+	crank_bar.show_percentage = false
+	crank_bar.custom_minimum_size = Vector2(700, 16)
+	page.add_child(crank_bar)
+	page.add_child(_lbl("Every valve here is seized while its main is live. A gauge in the red bursts a pipe (-0:05, more water). Shutting the wrong valve floods a healthy pipe.", 15))
 	vent_status = _lbl("", 18, C_ORANGE)
 	page.add_child(vent_status)
 
-func _vent_key(pos: int, c: String) -> void:
-	vent_code[pos] = c
-
-func _vent_clear() -> void:
-	vent_code = ["_", "_", "_"]
-
-func _vent_send() -> void:
-	vg.valve("%s%s-%s" % vent_code)
-	_vent_clear()
-
-## HACK: the sticky note, the keypad (2 digits, checked as a whole), then the lift brake.
+## HACK: the panel wiring (which bus each breaker feeds + jumpers), live bus meters, then the lift brake.
 func _build_hack(page: VBoxContainer) -> void:
-	var note := _panel()
-	note.add_theme_stylebox_override("panel", _box(Color(0.95, 0.85, 0.35), 3))
-	page.add_child(note)
-	note_lbl = _lbl(DoorData.note_text(vg.view) + "\n(tags on the breaker panel: L = LIFT · P = PUMP · F = FAN — the agent can see the panel, you can't)", 20, Color.BLACK)
-	note.add_child(note_lbl)
-	code_lbl = _lbl("_ _", 40, Color.WHITE)
-	page.add_child(code_lbl)
-	var pad := GridContainer.new()
-	pad.columns = 10
-	pad.add_theme_constant_override("h_separation", 6)
-	page.add_child(pad)
-	for d in range(0, 10):
-		var b := _btn(str(d), vg.digit.bind(d), 24)
-		b.custom_minimum_size = Vector2(60, 50)
-		pad.add_child(b)
+	hack_steps = _lbl("", 17, Color(0.85, 0.95, 0.9))
+	page.add_child(hack_steps)
+	var l: Dictionary = vg.view["lift"]
+	var wiring := _panel()
+	wiring.add_theme_stylebox_override("panel", _box(Color(0.95, 0.85, 0.35), 3))
+	page.add_child(wiring)
+	var buses: Array = []
+	for bus in ["L", "P", "F"]:
+		var nums: Array = []
+		for i in DoorData.BREAKERS:
+			if l["bus"][i] == bus:
+				nums.append(str(i + 1))
+		buses.append("%s bus ← %s" % [DoorData.BUS[bus], ", ".join(nums)])
+	var jtxt: Array = []
+	for j in l["jumpers"]:
+		jtxt.append("flipping %d ALSO flips %d" % [j[0] + 1, j[1] + 1])
+	wiring.add_child(_lbl("PANEL WIRING — goal: LIFT bus all ON, PUMP bus all OFF.\n" + "    ".join(buses) +
+		"\nJUMPERS: " + ";  ".join(jtxt) + "\nLIFT and PUMP both over half ON = MASTER TRIPS (panel resets, -0:05). Only the agent sees the lamps.", 19, Color.BLACK))
+	meter_lbl = _lbl("", 26, Color.WHITE)
+	page.add_child(meter_lbl)
+	if vg.solo:
+		var row := HBoxContainer.new()
+		page.add_child(row)
+		row.add_child(_lbl("Tell agent: flip ", 16))
+		for i in DoorData.BREAKERS:
+			row.add_child(_btn(str(i + 1), func(): vg.request("call", {"kind": "flip", "value": i + 1}), 18))
 	page.add_child(_lbl("LIFT BRAKE: hold to raise the pressure, let go to bleed it. The lift is HELD only while the marker is in the green. Over the top = the brake burns out. Space works too.", 16))
 	var barbox := Control.new()
 	barbox.custom_minimum_size = Vector2(900, 46)
@@ -432,22 +466,36 @@ func refresh() -> void:
 		Audio.play("ping", 0.0, "UI", 0.0)
 	ping_lbl.text = "◉ AGENT PING" if ping_t > 0.0 else ""
 	# vents
-	vent_lbl.text = "%s %s - %s" % vent_code
-	vent_close.disabled = st != "VENTS" or "_" in vent_code
+	vent_steps.text = _steps_text(sn) if st == "VENTS" else ""
+	var mains: Array = sn.get("mains", [true, true, true])
+	var pr: Array = sn.get("pressure", [0.0, 0.0, 0.0])
+	for m in 3:
+		main_btns[m].text = "MAIN OPEN — click to SHUT" if mains[m] else "SHUT — click to OPEN"
+		main_btns[m].disabled = st != "VENTS"
+		press_bars[m].value = pr[m]
+		press_bars[m].modulate = C_RED if pr[m] > 0.8 else Color.WHITE
+	for s in valve_btns:
+		valve_btns[s].set_pressed_no_signal(s == sn.get("sel", ""))
+		valve_btns[s].disabled = st != "VENTS"
+	crank_btn.disabled = st != "VENTS"
+	crank_bar.value = sn.get("crank", 0.0)
 	vent_status.text = "VALVE SHUT — water stopping." if sn.get("vent_shut", false) else \
-		("Wrong valves: %d · other pipes burst: %d" % [sn.get("wrong_vents", 0), sn.get("vent_bursts", 0)] if sn.get("wrong_vents", 0) + sn.get("vent_bursts", 0) > 0 else "")
+		("Pipes burst: %d" % sn.get("vent_bursts", 0) if sn.get("vent_bursts", 0) > 0 else "") + \
+		("   AGENT BLEEDING MAIN %s" % "ABC"[sn["bleeding"]] if sn.get("bleeding", -1) >= 0 else "")
 	# hack
-	var typed: Array = sn.get("code_in", [])
-	var e := ""
-	for i in DoorData.CODE_LEN:
-		e += (str(typed[i]) if i < typed.size() else "_") + " "
-	code_lbl.text = "ACCEPTED" if sn.get("code_ok", false) else e
+	hack_steps.text = _steps_text(sn) if st == "ELEVATOR" else ""
+	var me: Dictionary = sn.get("meters", {})
+	if me.has("L"):
+		meter_lbl.text = "LIFT %d/%d    PUMP %d/%d    FAN %d/%d    trips: %d" % [me["L"][0], me["L"][1], me["P"][0], me["P"][1],
+			me["F"][0], me["F"][1], sn.get("trips", 0)]
+	if sn.get("code_ok", false):
+		meter_lbl.text = "LIFT POWER ON — side door unlocked. Hold the brake."
 	var lp: float = sn.get("lift_p", 0.0)
 	hold_marker.position = Vector2(clamp(lp, 0.0, 1.0) * hold_bar.size.x - 5, -6)
 	if sn.get("jammed", false):
 		hold_lbl.text = "LIFT JAMMED by the agent — you can let go."
 	elif not sn.get("code_ok", false):
-		hold_lbl.text = "Brake locked until the code is in."
+		hold_lbl.text = "Brake locked until LIFT power is on."
 	else:
 		hold_lbl.text = "%s · groans %d · route: %s" % ["LIFT HELD" if sn.get("lift_held", false) else "SLIPPING",
 			sn.get("groans", 0), _route_text(sn.get("route", []))]
@@ -490,13 +538,21 @@ func _route_text(r: Array) -> String:
 		return "through the duct"
 	return "not started"
 
+## The host's tutorial step card for the current beat.
+func _steps_text(sn: Dictionary) -> String:
+	var a: Array = []
+	for s in sn.get("steps", []):
+		a.append(("✓ " if s[1] else "○ ") + s[0])
+	return "   ".join(a)
+
 func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventKey and not ev.echo:
 		var k: int = ev.keycode
 		if k == KEY_SPACE:
-			vg.hold(ev.pressed)
-		elif ev.pressed and k >= KEY_0 and k <= KEY_9 and screen == "HACK":
-			vg.digit(k - KEY_0)
+			if vg.st() == "VENTS":
+				vg.crank(ev.pressed)
+			else:
+				vg.hold(ev.pressed)
 		elif ev.pressed and k == KEY_P:
 			vg.ping()
 		elif ev.pressed and k == KEY_R and vg.st() in ["COMPLETE", "FAILED"]:

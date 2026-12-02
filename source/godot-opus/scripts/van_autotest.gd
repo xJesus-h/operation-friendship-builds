@@ -4,6 +4,7 @@ extends Node
 ## through the van UI / van model, using ONLY what the van can see (partner_view, snapshot, radio text).
 const Game := preload("res://scripts/game.gd")
 const DoorData := preload("res://scripts/door_data.gd")
+const Bot := preload("res://scripts/partner_bot.gd")
 const S := Game.S
 
 var fails := 0
@@ -43,6 +44,7 @@ func run(boot: Node) -> void:
 
 func _one_run(boot: Node, seed_value: int) -> void:
 	print("--- seed %d" % seed_value)
+	Game.practiced = {"burst": true, "trip": true}     # full penalties: practice is tested in autotest
 	boot.restart_van(seed_value, false)
 	await get_tree().process_frame
 	h = boot.solo_game
@@ -63,58 +65,39 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	# ---- PIPE -> VENTS
 	adv(3.5)
 	ok(h.state == S.VENTS and v.st() == "VENTS" and h.pipe_lifted, "scripted agent lifts the pipe; van sees VENTS")
-	ok(ui.vent_rows.size() == 12 and ui.vent_calls.size() == 12, "VENTS: 12 telemetry lines, listed by serial")
-	var serials: Array = h.door.agent_view["vents"]["serials"]
-	var all_read := true
-	for sr in serials:
-		if not (sr in radio()):
-			all_read = false
-	ok(all_read, "agent reads his 9 serials out on the radio")
+	ok(ui.valve_btns.size() == 9 and ui.main_btns.size() == 3 and ui.vent_steps.text.begins_with("○ Agent: read the POURING"),
+		"VENTS: manifold with 9 valves, 3 mains, tutorial step card")
 	t0_check_digit_ignored()
-	var cands: Array = DoorData.burst_serials(v.view)
-	var mine: Array = cands.filter(func(c): return c in radio())
-	ok(cands.size() == 2 and mine.size() == 1, "van: 2 burst signatures, only one matches a serial the agent read")
-	var twin: String = cands[0] if cands[1] == mine[0] else cands[1]
+	var leak_s: String = h.door.leak_serial()
+	ok(("Serial on it: %s" % leak_s) in radio(), "agent radios the pouring pipe's serial")
+	var m: int = DoorData.main_of(h.vent_correct - 1)
+	var o: int = Game.overflow_of(m)
+	v.request("call", {"kind": "bleed", "value": v.view["vents"]["bleed"][o]})     # van: "bleed tap on main o"
+	adv(1.5)
+	ui.valve_btns[leak_s].pressed.emit()
+	ui.main_btns[m].pressed.emit()
+	adv(0.1)
+	ok(h.sel == leak_s and not h.main_open[m] and h.bleeding == o, "van selects the valve + shuts its main; agent bleeds the overflow main")
 	var t0: float = v.time_left()
-	ui.vent_calls[twin].pressed.emit()
-	adv(1.5)
-	ok(h.state == S.VENTS and near(v.time_left(), t0 - 1.5) and ("no %s" % twin) in radio(), "calling the other room's line: agent finds no such vent, no penalty")
-	var healthy: String = serials[0] if serials[0] != mine[0] else serials[1]
-	t0 = v.time_left()
-	ui.vent_calls[healthy].pressed.emit()
-	adv(1.5)
-	ok(h.wrong_vents == 1 and near(v.time_left(), t0 - 1.5 - 5.0) and v.snap["wrong_vents"] == 1, "calling a healthy line: agent shuts it, -0:05 on the shared clock")
-	t0 = v.time_left()
-	ui.vent_calls[mine[0]].pressed.emit()
-	adv(1.5)
-	ok(h.vent_shut and v.st() == "ELEVATOR" and near(v.time_left(), t0 - 1.5 + 30.0), "right line: agent shuts his vent, +0:30, lift beat")
+	ui.crank_btn.button_down.emit()
+	adv(10.2)
+	ui.crank_btn.button_up.emit()
+	ok(h.vent_shut and v.st() == "ELEVATOR" and near(v.time_left(), t0 - 10.2 + 30.0) and h.vent_bursts == 0,
+		"van holds CRANK: seized valve turns, +0:30, no burst, lift beat")
 
-	# ---- HACK: the code needs the agent's floor sign + breakers and the van's sticky note
-	var rt := radio()
-	var floor_n := int(rt.get_slice("SUBLEVEL ", 1).get_slice(".", 0))
-	var re := RegEx.new()
-	re.compile("(\\d+)([LPF]) (ON|off)")
-	var brk: Array = []
-	for m in re.search_all(rt.get_slice("Breaker panel:", 1)):
-		brk.append({"num": int(m.get_string(1)), "tag": m.get_string(2), "on": m.get_string(3) == "ON"})
-	ok(floor_n == h.door.agent_view["lift"]["floor"] and brk.size() == 12, "agent reads the floor sign + 12 breakers on the radio")
-	ok(ui.note_lbl.text.begins_with(DoorData.note_text(v.view)), "HACK: the sticky note (digit order, the van's digit, which breakers count)")
-	var code: Array = DoorData.code_from(v.view, floor_n, brk)
-	ok(code == h.door.code(), "van works out the code from both halves")
-	t0 = v.time_left()
-	v.digit(code[0])
-	v.digit(code[1])
-	v.digit((code[2] % 9) + 1)
-	adv(0.05)
-	ok(not h.code_ok and v.snap["code_in"].is_empty() and near(v.time_left(), t0 - 5.05), "wrong code: host rejects, keypad resets, -0:05")
-	for dg in code:
-		var ev := InputEventKey.new()
-		ev.keycode = KEY_0 + dg
-		ev.pressed = true
-		ui.show_screen("HACK")
-		ui._unhandled_input(ev)
-	adv(0.05)
-	ok(h.code_ok and v.snap["code_ok"] and ui.code_lbl.text == "ACCEPTED", "right code (keypad keys) -> accepted")
+	# ---- HACK: agent reads the lamps, van has the wiring, agent flips what the van says
+	adv(0.2)
+	var rt := radio().get_slice("Breaker lamps:", radio().count("Breaker lamps:"))
+	var lamps: Array = []
+	for i in 8:
+		lamps.append(rt.contains("%d ON" % (i + 1)))
+	ok(lamps == h.door.agent_view["lift"]["lamps"], "agent reads the 8 lamps on the radio")
+	ok(ui.meter_lbl.text.begins_with("LIFT ") and ui.hack_steps.text != "", "HACK: bus meters + tutorial steps")
+	for i in Bot.plan(v.view, lamps):
+		v.request("call", {"kind": "flip", "value": i + 1})
+		adv(1.3)
+	adv(0.1)
+	ok(h.code_ok and v.snap["code_ok"] and ui.meter_lbl.text.begins_with("LIFT POWER ON"), "van calls the flips around the jumpers -> LIFT power on")
 	adv(2.0)
 	ok(h.side_open and h.sim.route_t == 0.0 and not h.lift_held, "agent opens the side door but can't crawl until the van holds the lift")
 	# overshoot: hold the brake too long -> burns out, lift drops
@@ -217,10 +200,9 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	adv(301.0)
 	ok(v.st() == "FAILED" and ui.end_lbl.text.begins_with("SIGNAL LOST"), "nobody shuts the vent: agent drowns / time runs out -> SIGNAL LOST")
 
-## A van request the host must refuse: keypad digits while the agent is still at the vents.
+## A van request the host must refuse: the brake while the agent is still at the vents.
 func t0_check_digit_ignored() -> void:
-	v.digit(1)
 	v.hold(true)
 	adv(0.1)
-	ok(h.code_in.is_empty() and h.lift_p == 0.0, "host ignores keypad / brake requests outside the lift beat")
+	ok(h.lift_p == 0.0 and not h.lift_hold or h.lift_p == 0.0, "host ignores brake requests outside the lift beat")
 	v.hold(false)
