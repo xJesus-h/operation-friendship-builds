@@ -179,6 +179,16 @@ func build() -> void:
 	env.fog_density = 0.05
 	we.environment = env
 	add_child(we)
+	# comic ink lines over everything (depth edges)
+	var ink := MeshInstance3D.new()
+	ink.mesh = QuadMesh.new()
+	var im := ShaderMaterial.new()
+	im.shader = preload("res://shaders/ink.gdshader")
+	im.render_priority = 127
+	ink.material_override = im
+	ink.extra_cull_margin = 16384.0
+	ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ink)
 
 	var wall := TEAL_WALL
 	box(Vector3(12, -0.1, 0), Vector3(24, 0.2, 10), Color(0.22, 0.34, 0.36)).material_override = wall_mat(Color(0.22, 0.34, 0.36), false, "floor")
@@ -281,14 +291,14 @@ func build() -> void:
 		fl.rotation.z = PI / 2
 	var wheel := cyl(Vector3(5.8, 2.55, 0.2), 0.14, 0.04, Color(0.7, 0.15, 0.12), true)   # valve wheel
 	wheel.rotation.x = 0.3
-	var wcol := Color(0.55, 0.8, 1.0, 0.6)
+	var wcol := Color(0.42, 0.48, 0.3, 0.6)      # murky green-brown, like the painted cutscene
 	for pp in POUR_POINTS:
 		if pp != POUR_POINTS[0]:
 			box(Vector3(pp.x, 2.7, pp.z), Vector3(0.4, 0.12, 0.4), Color(0.6, 0.35, 0.2), true)   # split flange
 		var col := cyl(Vector3(pp.x, 1.5, pp.z), 0.09, 2.6, wcol)
 		col.material_override.emission_enabled = true
-		col.material_override.emission = Color(0.3, 0.6, 0.9)
-		col.material_override.emission_energy_multiplier = 0.9
+		col.material_override.emission = Color(0.3, 0.34, 0.2)
+		col.material_override.emission_energy_multiplier = 0.35
 		pours.append(col)
 		for j in 4:
 			drops.append(box(Vector3(pp.x, 2.6 - j * 0.65, pp.z), Vector3(0.16, 0.25, 0.16), Color(0.75, 0.9, 1.0, 0.75)))
@@ -320,10 +330,15 @@ func build() -> void:
 	prop("burst_pipe", Vector3.ZERO, PI / 2, pipe, 0.02)
 
 	# lights: alarm (room), fire down the hall
-	alarm_light = light(Vector3(5, 2.6, 0), Color(1, 0.15, 0.1), 2.2, 12)
-	alarm_light2 = light(Vector3(17, 2.6, 0), Color(1, 0.15, 0.1), 2.2, 9)
-	red_lamp = light(Vector3(3.5, 2.15, -4.5), Color(1, 0.12, 0.08), 2.6, 8, true)   # the alarm lamp, left wall
-	light(Vector3(6.0, 2.2, 4.3), Color(0.25, 0.85, 0.85), 1.3, 9, true)          # cool teal, right side
+	# cutscene look: teal-blue room, red only as a local alarm glow (short range, falls off fast)
+	alarm_light = light(Vector3(5, 2.6, 0), Color(1, 0.22, 0.16), 2.2, 5.5)
+	alarm_light2 = light(Vector3(17, 2.6, 0), Color(1, 0.22, 0.16), 2.2, 5)
+	alarm_light.omni_attenuation = 2.0
+	alarm_light2.omni_attenuation = 2.0
+	red_lamp = light(Vector3(3.5, 2.15, -4.5), Color(1, 0.18, 0.12), 2.6, 4.5, true)   # the alarm lamp, left wall
+	red_lamp.omni_attenuation = 1.6
+	light(Vector3(6.0, 2.2, 4.3), Color(0.35, 0.75, 0.85), 1.6, 11, true)          # cool teal, right side
+	light(Vector3(2.0, 2.4, 0.0), Color(0.45, 0.7, 0.8), 0.9, 9)                  # teal fill over the pipe
 	for i in FIRE_POINTS.size():
 		var p: Vector3 = FIRE_POINTS[i]
 		var big: float = [1.0, 1.0, 1.6, 1.3, 0.8][i]

@@ -24,14 +24,14 @@ const POSE_LIE := {"neck": Vector3(0, 0.7, 0.7), "arm_L": Vector3(0.3, -0.35, 0.
 	"thigh_L": Vector3(0.06, -1, 0.08), "shin_L": Vector3(0.02, -1, 0.04), "thigh_R": Vector3(-0.06, -0.45, 0.9), "shin_R": Vector3(0, -1, -0.2)}
 ## Camera keys: [time, position, look-at]
 const SHOTS := [
-	[0.0, Vector3(0.45, 1.75, 1.5), Vector3(2.0, 1.3, 0.0)],
-	[2.2, Vector3(1.5, 1.6, 1.25), Vector3(2.9, 1.4, 0.0)],
+	[0.0, Vector3(0.05, 1.7, 0.6), Vector3(3.0, 1.25, -0.1)],      # over his shoulder, walking in (cutscene frame 1)
+	[2.2, Vector3(0.9, 1.65, 0.65), Vector3(3.6, 1.3, 0.0)],
 	[2.6, Vector3(1.8, 1.2, 1.3), Vector3(5.4, 2.85, 0.2)],
 	[3.9, Vector3(1.9, 1.15, 1.25), Vector3(4.0, 2.6, 0.0)],
 	[4.3, Vector3(1.2, 1.5, -1.8), Vector3(3.0, 1.0, 0.0)],
 	[5.7, Vector3(1.3, 1.45, -1.7), Vector3(3.1, 0.35, 0.0)],
-	[6.3, Vector3(1.2, 1.8, 0.65), Vector3(2.8, 0.3, -0.15)],
-	[8.3, Vector3(1.4, 1.65, 0.6), Vector3(3.0, 0.45, -0.2)],
+	[6.3, Vector3(2.05, 1.05, -1.0), Vector3(3.0, 0.35, 0.25)],     # low by his head, down his body to the pipe (last frame)
+	[8.3, Vector3(1.9, 1.1, -0.8), Vector3(3.0, 0.4, 0.15)],
 ]
 const BURST_T := 2.8
 const FALL_T := 4.3
