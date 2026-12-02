@@ -1,0 +1,19 @@
+[Unit]
+Description=Operation Friendship online relay (WebSocket, room codes)
+After=network.target
+
+[Service]
+Type=simple
+# A plain unprivileged user is enough: the relay only listens on 127.0.0.1 (nginx does TLS in front).
+DynamicUser=yes
+ExecStart=/usr/bin/python3 /opt/of-relay/of_relay.py --host 127.0.0.1 --port 8765
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
