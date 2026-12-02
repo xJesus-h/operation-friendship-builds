@@ -389,7 +389,7 @@ func _do(id: String) -> void:
 		"touch":
 			_set_state(S.DOOR)
 			loop_t = 0.0
-			objective = "PRESS THE 6 SYMBOLS IN THE ORDER YOUR PARTNER CALLS"
+			objective = "PRESS THE 6 SYMBOLS IN THE ORDER THE VAN CALLS"
 			hud.door_panel.show_plates(door_step)
 			_mouse(false)
 
@@ -680,7 +680,7 @@ func _tick_play(d: float) -> void:
 				door_open_t += d
 				if door_open_t >= 1.5:
 					_set_state(S.MOSAIC)
-					objective = "REBUILD THE MOSAIC — DESCRIBE EACH PIECE, MATCH IT TO AN OUTLINE"
+					objective = "REBUILD THE MOSAIC — DESCRIBE EACH PIECE, PUT IT IN THE HOLE THE VAN NAMES"
 					hud.door_panel.show_mosaic()
 					say(Bot.MOSAIC)
 			else:

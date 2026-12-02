@@ -118,7 +118,7 @@ func show_plates(step: int) -> void:
 	visible = true
 	grid.visible = true
 	mosaic_root.visible = false
-	title.text = "THE DOOR — press the plates in the order your partner calls.   Step %d of 6" % (step + 1)
+	title.text = "THE DOOR — press the plates in the order the van calls.   Step %d of 6" % (step + 1)
 
 func flash_plate(i: int, ok: bool) -> void:
 	var b: Button = plate_btns[i]
@@ -135,7 +135,7 @@ func show_mosaic() -> void:
 	visible = true
 	grid.visible = false
 	mosaic_root.visible = true
-	title.text = "MOSAIC — pick up a piece, describe its glyph to the van, put it in the hole they name."
+	title.text = "MOSAIC — describe a piece's glyph; the van names its hole."
 
 func lock_piece(piece: int, slot: int) -> void:
 	piece_btns[piece].visible = false

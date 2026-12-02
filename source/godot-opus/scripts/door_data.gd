@@ -253,7 +253,7 @@ static func note_text(pv: Dictionary) -> String:
 		match p:
 			"floor": parts.append("FLOOR SIGN")
 			"note": parts.append(str(l["note"]))
-			"breakers": parts.append("%s BREAKERS ON" % BUS[l["count"]])
+			"breakers": parts.append("HOW MANY %s BREAKERS ARE ON" % BUS[l["count"]])
 	return "LIFT OVERRIDE:  " + "  ·  ".join(parts)
 
 ## The code as the van works it out once the agent has read out the floor sign and the breakers.

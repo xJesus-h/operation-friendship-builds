@@ -364,6 +364,7 @@ func host_game(port := Net.PORT) -> void:
 			game.set_caption("[VAN LINK LOST — waiting for them to rejoin]", 6.0))
 
 func _on_van_joined() -> void:
+	print("HOST: van joined")
 	if wait_layer:
 		wait_layer.queue_free()
 		wait_layer = null
@@ -386,6 +387,7 @@ func join_game(ip: String, port := Net.PORT) -> void:
 	link.view_received.connect(_on_view)
 
 func _on_view(view: Dictionary, snap: Dictionary) -> void:
+	print("VAN: got the run's partner_view (state %s, %.0f s left)" % [snap.get("state", "?"), snap.get("t", 0.0)])
 	if wait_layer:
 		wait_layer.queue_free()
 		wait_layer = null
