@@ -1,7 +1,7 @@
 extends Panel
-## Agent's close-up of the living door: 16 plates (Simon Says), then the 6-piece mosaic.
-## Mosaic: pieces are face down (agent sees only a coloured glyph); the frame shows faint
-## outlines of the picture. Clicking a piece = reading its glyph to the partner.
+## Agent's close-up of the living door: 16 plates (Simon Says, each plate turned at a random angle),
+## then the broken mosaic: a 4 x 3 frame showing one of 8 pictures with 6 empty holes, and 6 face-down
+## pieces (agent sees only a coloured glyph). Clicking a piece = picking it up (solo: reading it out).
 ## Only shows agent_view data. Emits what the agent pressed; game.gd applies the rules.
 
 signal plate_pressed(idx: int)
@@ -10,7 +10,7 @@ signal mosaic_ask(piece: int)
 
 const Plate := preload("res://scripts/symbol_plate.gd")
 const DoorData := preload("res://scripts/door_data.gd")
-const C := 110.0
+const C := 88.0    # mosaic cell / piece size
 const PC := 90.0   # door plate size (4 x 4)
 
 var title: Label
@@ -39,23 +39,28 @@ func setup(view: Dictionary) -> void:
 	for i in view["plates"].size():
 		var b := _btn(grid, PC)
 		b.pressed.connect(_on_plate.bind(i))
-		_face(b, view["plates"][i], -1, "", false, PC)
+		var f = _face(b, view["plates"][i], -1, "", PC)
+		f.rot = view["rot"][i]
 		plate_btns.append(b)
 	mosaic_root = Control.new()
-	mosaic_root.position = Vector2(17, 40)
+	mosaic_root.position = Vector2(14, 44)
 	mosaic_root.visible = false
 	add_child(mosaic_root)
-	for s in 6:
+	var holes: Array = view["holes"]
+	for s in DoorData.SLOTS:
 		var b := _btn(mosaic_root)
 		@warning_ignore("integer_division")
-		b.position = Vector2((s % 3) * 116, (s / 3) * 116)
+		b.position = Vector2((s % DoorData.COLS) * (C + 2), (s / DoorData.COLS) * (C + 2))
 		b.pressed.connect(_on_slot.bind(s))
-		_face(b, "", s, "", true)      # faint outline of what belongs here
+		var f = _face(b, "", s)
+		f.picture = view["picture"]
+		f.hole = s in holes             # empty socket: only the picture around it gives a clue
+		b.disabled = not f.hole
 		slot_btns.append(b)
-	for p in 6:
+	for p in tray.size():
 		var b := _btn(mosaic_root)
 		@warning_ignore("integer_division")
-		b.position = Vector2(372 + (p % 2) * 116, (p / 2) * 116)
+		b.position = Vector2(380 + (p % 2) * (C + 12), (p / 2) * (C + 12))
 		b.pressed.connect(_on_piece.bind(p))
 		_face(b, "", -1, tray[p])
 		var l := Label.new()
@@ -85,12 +90,11 @@ func _flat(bg: Color, border: Color) -> StyleBoxFlat:
 	sb.set_border_width_all(3)
 	return sb
 
-func _face(b: Button, sym: String, cell: int, glyph := "", ghost := false, sz := C) -> Control:
+func _face(b: Button, sym: String, cell: int, glyph := "", sz := C) -> Control:
 	var s := Plate.new()
 	s.sym_id = sym
 	s.cell = cell
 	s.glyph = glyph
-	s.ghost = ghost
 	s.size = Vector2(sz, sz)
 	s.clip_contents = true
 	s.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -103,7 +107,7 @@ func _on_plate(i: int) -> void:
 func _on_piece(p: int) -> void:
 	selected = p
 	mosaic_ask.emit(p)
-	for i in 6:
+	for i in piece_btns.size():
 		piece_btns[i].modulate = Color(1, 1, 0.5) if i == p else Color.WHITE
 
 func _on_slot(s: int) -> void:
@@ -131,13 +135,13 @@ func show_mosaic() -> void:
 	visible = true
 	grid.visible = false
 	mosaic_root.visible = true
-	title.text = "MOSAIC — pick up a piece (tell your partner its glyph), then its outline."
+	title.text = "MOSAIC — pick up a piece, describe its glyph to the van, put it in the hole they name."
 
 func lock_piece(piece: int, slot: int) -> void:
 	piece_btns[piece].visible = false
 	slot_btns[slot].disabled = true
 	for ch in slot_btns[slot].get_children():
-		ch.ghost = false            # the picture part shows in full colour
+		ch.hole = false             # the picture part shows in full colour
 		ch.queue_redraw()
 	selected = -1
 

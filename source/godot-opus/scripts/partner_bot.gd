@@ -1,39 +1,76 @@
 extends RefCounted
-## Scripted van partner (single-player stand-in). Text only. It is the ONLY thing that
-## reads DoorData.partner_view. Replace with the van player's screen / AI partner later.
+## SOLO operator (stand-in for the van player when you play the agent alone). Text captions only
+## (placeholder; in two-player the van talks over the players' own voice chat and this bot is off).
+## It only ever reads DoorData.partner_view, it only "hears" what the agent reads out (agent reports:
+## the solo stand-in for the agent's voice), and it acts ONLY through game.van_request(), the exact
+## requests a van player sends over the network. The host judges every one of them.
 
 const DoorData := preload("res://scripts/door_data.gd")
 
 const WAKE := "Hey — HEY! Open your eyes! Can you hear me? You're pinned and the water's coming in FAST. Do NOT pass out on me!"
 const WATER_PINNED := "It's at your chin — LIFT that pipe! Hold it, push, NOW!"
-const PIPE := "You're out — good, GOOD. Nine vents over you, one of them's the burst main. Hang on — pulling the fault log!"
-const VENT_CALL := "Fault log says VENT %d — the %s %s one. Water's coming out of it. Shut it!"
-const WATER_STANDING := "It's up to your chest! Pick a vent — any vent — GO!"
-const VENT_ONE := "Vent one—"
-const VENT_WRONG := "No! Wrong vent — it's still coming! Next one!"
+const PIPE := "You're out — good, GOOD. Nine vents over you, all steaming, one of them's the burst main. Pulling the telemetry!"
+const VENT_CALL := "Burst signature on line %s — and on %s. One of those is in ANOTHER room. Read the serials on your vents — shut the one that matches!"
+const WATER_STANDING := "It's up to your chest! Find that serial — GO!"
+const VENT_WRONG := "No! Wrong vent — pressure spike, it's still coming! Check the serial again!"
 const VENT_RIGHT := "THAT'S it — water's stopping! Don't celebrate. Corridor. MOVE."
-const ELEVATOR := "Elevator's dropping — it's coming DOWN on you! Side door, machine room, find something to jam it. GO!"
+const ELEVATOR := "Elevator's dropping! I can override it but I need a 3-digit code. My note: %s. Read me the floor sign by the lift and the breaker panel by the side door!"
+const CODE_IN := "Code's in — side door's unlocked. I'm on the lift brake: move while it's HELD, freeze when it slips!"
+const CODE_BAD := "Keypad says no — I'll re-check your numbers…"
 const CRAWL := "Down — get down, there's a duct. Crawl it, slow."
 const JUMP := "Pipe across — jump it. Don't think, just jump."
 const JUMP_FAIL := "Up — you're okay. Again. Jump it."
 const SHIMMY := "Sideways now. Back to the wall. Nearly there."
-const CROWBAR := "Got it? Good. Jam it in — now."
+const CROWBAR := "Got it? Good. Jam it in — now. I'll keep the brake on."
 const BANGING := "…hear that? Fists on the doors up there. They know you're down here. Keep moving."
 const DOOR := "Wait. Stop. What IS that? It's not on the plans — it's not on ANY plans. …It's lighting up. Hand on it. Slowly."
-const DOOR_WRONG := "NO — wrong one! That cost us ten seconds. Listen to me!"
+const DOOR_WRONG := "NO — it reset! Back to the start, from the top. Listen to me!"
 const DOOR_OPEN := "It's moving — it's OPENING!"
-const MOSAIC := "It's open — there's a frame behind it, six pieces, face down. I've got the picture on my feed but I can't see your frame. Tell me what's on the back of each piece."
-const MOSAIC_ASK := "%s? …checking… That's %s. Find its outline in the frame."
-const MOSAIC_YES := "Yes — that's %s. Locked."
-const MOSAIC_NO := "NO — that's not where %s goes! Cost us five. Look at the outlines!"
+const MOSAIC := "It's open — a frame behind it, six holes, six pieces face down. I've got the finished picture. Tell me the glyph on each piece."
+const MOSAIC_ASK := "%s? …checking my key… That one goes %s."
+const MOSAIC_YES := "Yes — locked."
+const MOSAIC_NO := "NO — not there! Cost us five. %s goes %s."
+
+const DIGIT_GAP := 0.6        # seconds between the bot's keypad presses
+const HOLD_ON := 0.55         # brake pressure the bot keeps between (inside the green)
+const HOLD_OFF := 0.7
 
 var view: Dictionary
+var heard := {}               # what the agent has read out: floor, breakers
+var typing: Array = []
+var type_t := 0.0
+var holding := false
 
 func _init(partner_view: Dictionary) -> void:
 	view = partner_view
 
-## The call-out for the step the agent is ON. It always names the NEXT symbol needed,
-## so a loop or a wrong press never sends the agent back to symbol 1.
+## The agent read something out (solo: pressing E on the sign/panel stands in for the agent's voice).
+func hear(kind: String, value) -> void:
+	heard[kind] = value
+	if heard.has("floor") and heard.has("breakers") and typing.is_empty():
+		typing = DoorData.code_from(view, heard["floor"], heard["breakers"])
+		type_t = 0.0
+
+## Called from game.tick() in solo mode. Only van requests, nothing else.
+func tick(g, d: float) -> void:
+	if not typing.is_empty() and not g.code_ok:
+		type_t += d
+		if type_t >= DIGIT_GAP:
+			type_t = 0.0
+			g.van_request("digit", typing.pop_front())
+	if g.code_ok and not g.jammed and g.state == g.S.ELEVATOR:
+		var want: bool = g.lift_p < HOLD_ON or (holding and g.lift_p < HOLD_OFF)
+		if want != holding:
+			holding = want
+			g.van_request("hold", want)
+	elif holding:
+		holding = false
+		g.van_request("hold", false)
+
+func lift_call() -> String:
+	return ELEVATOR % DoorData.note_text(view)
+
+## The call-out for the step the agent is ON. It always names the NEXT symbol needed.
 func door_call(step: int) -> String:
 	var seq: Array = view["sequence"]
 	if step <= 0:
@@ -47,16 +84,14 @@ func door_call(step: int) -> String:
 	var then: String = DoorData.call_text(seq[step + 1])
 	return "YES — %d down! Next: %s. Then %s." % [step, need, then]
 
-## The agent read out a glyph; the partner looks it up in HIS key and names the picture part.
-## He never says where it goes — only the agent can see the frame.
+## The agent described a glyph; the operator looks it up in HIS key and names the hole.
 func describe_glyph(glyph: String) -> String:
-	var name: String = DoorData.GLYPHS[glyph]
-	return MOSAIC_ASK % [name.capitalize(), DoorData.CELL_NAMES[view["piece_key"][glyph]]]
+	return MOSAIC_ASK % [DoorData.GLYPHS[glyph].capitalize(), DoorData.slot_text(view["piece_key"][glyph])]
 
-## The burst vent as the operator reads it off his fault log: number, colour, shape.
-func vent_call(info: Dictionary) -> String:
-	return VENT_CALL % [info["num"], info["colour"], info["shape"]]
+## Both serials with the burst signature, read off the telemetry.
+func vent_call() -> String:
+	var s: Array = DoorData.burst_serials(view)
+	return VENT_CALL % [s[0], s[1]]
 
 func confirm_mosaic(glyph: String, ok: bool) -> String:
-	var what: String = DoorData.CELL_NAMES[view["piece_key"][glyph]]
-	return MOSAIC_YES % what if ok else MOSAIC_NO % what
+	return MOSAIC_YES if ok else MOSAIC_NO % [DoorData.GLYPHS[glyph].capitalize(), DoorData.slot_text(view["piece_key"][glyph])]
