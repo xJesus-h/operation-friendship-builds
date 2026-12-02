@@ -5,13 +5,31 @@ extends Node
 const Game := preload("res://scripts/game.gd")
 const AutoTest := preload("res://scripts/autotest.gd")
 const World := preload("res://scripts/world.gd")
+const VanGame := preload("res://scripts/van_game.gd")
+const VanUI := preload("res://scripts/van_ui.gd")
+const VanTest := preload("res://scripts/van_autotest.gd")
 
 var game: Node3D
 var testing := false
+var van: VanGame
+var van_ui: Control
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	testing = "--poc-test" in args or "--fable-test" in args
+	if "--van" in args or "--van-test" in args or "--vanshots" in args:
+		testing = "--van-test" in args
+		restart_van(null, 0, -1, not testing)
+		if testing:
+			var vt := VanTest.new()
+			add_child(vt)
+			vt.run.call_deferred(self)
+		if "--vanshots" in args:
+			_vanshots.call_deferred()
+		return
+	if args.is_empty():
+		_role_menu()      # normal launch: pick a side
+		return
 	_spawn()
 	if "--handshots" in args:
 		_handshots.call_deferred()
@@ -233,3 +251,58 @@ func _snap(shot_name: String) -> void:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("build/shot_%s.png" % shot_name)
+
+# ---------------------------------------------------------------- two sides
+## Start menu: AGENT (inside, 3D) or VAN OPERATOR (outside, CCTV screen). Same project, two scenes.
+func _role_menu() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.065, 0.07)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(bg)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.add_theme_constant_override("separation", 18)
+	layer.add_child(box)
+	var t := Label.new()
+	t.text = "OPERATION FRIENDSHIP — MISSION 1"
+	t.add_theme_font_size_override("font_size", 40)
+	t.add_theme_color_override("font_color", Color(0.9, 0.5, 0.18))
+	box.add_child(t)
+	for pair in [["AGENT  (inside the facility)", "agent"], ["VAN OPERATOR  (CCTV, outside)", "van"]]:
+		var b := Button.new()
+		b.text = pair[0]
+		b.custom_minimum_size = Vector2(520, 70)
+		b.add_theme_font_size_override("font_size", 26)
+		b.pressed.connect(_pick.bind(pair[1], layer))
+		box.add_child(b)
+	box.position = Vector2(640 - 260, 220)
+
+func _pick(side: String, layer: CanvasLayer) -> void:
+	layer.queue_free()
+	if side == "agent":
+		_spawn()
+	else:
+		restart_van()
+
+func restart_van(door = null, burst := 0, seed_value := -1, with_cameras := true) -> void:
+	if van_ui:
+		van_ui.get_parent().queue_free()
+	van = VanGame.new()
+	van.setup(door, burst, seed_value)
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	van_ui = VanUI.new()
+	layer.add_child(van_ui)
+	van_ui.setup(van, self, with_cameras and not testing)
+
+## Dev tool: `-- --vanshots` (xvfb) — one screenshot per van screen.
+func _vanshots() -> void:
+	for i in 30:
+		await get_tree().process_frame
+	for s in VanUI.SCREENS:
+		van_ui.show_screen(s)
+		van_ui.cam_t = 1.0
+		await _snap("van_" + s.to_lower())
+	get_tree().quit()
