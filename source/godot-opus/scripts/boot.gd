@@ -100,6 +100,8 @@ func _ready() -> void:
 		_routeshots.call_deferred()
 	if "--corridorshots" in args:
 		_corridorshots.call_deferred()
+	if "--doorshots" in args:
+		_doorshots.call_deferred()
 	if "--cutshots" in args:
 		_cutshots.call_deferred()
 	if "--v5shots" in args:
@@ -124,7 +126,7 @@ func _spawn() -> void:
 		_add_cctv(game, link.send_cam, link.online)   # live CCTV from the agent's world to the van
 	# Mission 1 opens on the intro video (skippable). Tests and dev shot tools start without it.
 	var args := OS.get_cmdline_user_args()
-	if not testing and not ("--shots" in args or "--handshots" in args or "--routeshots" in args or "--artshots" in args or "--v5shots" in args or "--cutshots" in args or "--corridorshots" in args):
+	if not testing and not ("--shots" in args or "--handshots" in args or "--routeshots" in args or "--artshots" in args or "--v5shots" in args or "--cutshots" in args or "--corridorshots" in args or "--doorshots" in args):
 		game.start_cutscene()
 
 func restart() -> void:
@@ -312,6 +314,30 @@ func _corridorshots() -> void:
 	game.player.position = Vector3(16.2, 0, -0.8)
 	game.player.rotation.y = PI + 0.25
 	await _snap("corridor_2_elevator")
+	get_tree().quit()
+
+## Dev tool: `-- --doorshots` — the 20-plate door wall, the agent's plate close-up and 5 mosaic pictures.
+func _doorshots() -> void:
+	game.test_mode = true
+	game.skip_intro()
+	game._do("pipe")
+	game.press_vent(game.vent_correct)
+	for i in 30:
+		game.tick(0.05)
+	game.set_process(false)
+	game.hands.visible = false
+	game.player.position = Vector3(22.0, 0, 0.0)
+	game.player.rotation.y = -PI / 2
+	game.cam.rotation.x = 0.0
+	await _snap("door_wall")
+	game.hud.door_panel.visible = true
+	await _snap("door_panel")
+	for pic in [0, 2, 4, 5, 7]:
+		for b in game.hud.door_panel.slot_btns:
+			b.get_child(0).picture = pic
+			b.get_child(0).queue_redraw()
+		game.hud.door_panel.show_mosaic()
+		await _snap("mosaic_%d" % pic)
 	get_tree().quit()
 
 func _snap(shot_name: String) -> void:

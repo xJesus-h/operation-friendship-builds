@@ -9,33 +9,57 @@ extends RefCounted
 ##             van:   pressure/steam telemetry listed ONLY by serial (12 lines: 9 here + 3 in other rooms)
 ##   ELEVATOR  agent: the floor sign + the breaker panel (tags + ON/OFF)
 ##             van:   the sticky note (one digit, the digit ORDER and which breaker tag to count)
-##   DOOR      agent: 16 plates (one glyph, one-feature lookalikes), shuffled + each one rotated
+##   DOOR      agent: 20 plates from a pool of 40 (5 families, one-feature lookalikes), shuffled + each one rotated
 ##             van:   the 6-symbol order on the door CCTV (upright)
 ##   MOSAIC    agent: the frame (one of 8 pictures, 6 random holes) + 6 face-down pieces (glyph backs)
 ##             van:   the finished picture + which glyph goes in which hole
 
-## 16 door symbols = one glyph with 4 two-way features: g_<core>_<crown>_<root>_<arms>.
+## 40 door symbols in 5 families (id prefix before the first "_"); 20 are dealt onto the wall.
 ## name = what the solo bot calls it; decoy = a one-feature neighbour it warns about ("— not X").
-## Decoy flips: claw+up -> core, claw+down -> crown, flat+up -> root, flat+down -> arms.
 const SYMBOLS := {
-	"g_dot_fork_claw_up": {"name": "dot core, fork top, claw base, arms up", "decoy": "g_slit_fork_claw_up"},
-	"g_dot_fork_claw_down": {"name": "dot core, fork top, claw base, arms down", "decoy": "g_dot_tee_claw_down"},
-	"g_dot_fork_flat_up": {"name": "dot core, fork top, flat base, arms up", "decoy": "g_dot_fork_claw_up"},
-	"g_dot_fork_flat_down": {"name": "dot core, fork top, flat base, arms down", "decoy": "g_dot_fork_flat_up"},
-	"g_dot_tee_claw_up": {"name": "dot core, tee top, claw base, arms up", "decoy": "g_slit_tee_claw_up"},
-	"g_dot_tee_claw_down": {"name": "dot core, tee top, claw base, arms down", "decoy": "g_dot_fork_claw_down"},
-	"g_dot_tee_flat_up": {"name": "dot core, tee top, flat base, arms up", "decoy": "g_dot_tee_claw_up"},
-	"g_dot_tee_flat_down": {"name": "dot core, tee top, flat base, arms down", "decoy": "g_dot_tee_flat_up"},
-	"g_slit_fork_claw_up": {"name": "slit core, fork top, claw base, arms up", "decoy": "g_dot_fork_claw_up"},
-	"g_slit_fork_claw_down": {"name": "slit core, fork top, claw base, arms down", "decoy": "g_slit_tee_claw_down"},
-	"g_slit_fork_flat_up": {"name": "slit core, fork top, flat base, arms up", "decoy": "g_slit_fork_claw_up"},
-	"g_slit_fork_flat_down": {"name": "slit core, fork top, flat base, arms down", "decoy": "g_slit_fork_flat_up"},
-	"g_slit_tee_claw_up": {"name": "slit core, tee top, claw base, arms up", "decoy": "g_dot_tee_claw_up"},
-	"g_slit_tee_claw_down": {"name": "slit core, tee top, claw base, arms down", "decoy": "g_slit_fork_claw_down"},
-	"g_slit_tee_flat_up": {"name": "slit core, tee top, flat base, arms up", "decoy": "g_slit_tee_claw_up"},
-	"g_slit_tee_flat_down": {"name": "slit core, tee top, flat base, arms down", "decoy": "g_slit_tee_flat_up"},
+	"bird_dot_shut_plain": {"name": "bird, dot eye, beak shut, plain crest", "decoy": "bird_slit_shut_plain"},
+	"bird_slit_shut_plain": {"name": "bird, slit eye, beak shut, plain crest", "decoy": "bird_dot_shut_plain"},
+	"bird_dot_open_plain": {"name": "bird, dot eye, beak open, plain crest", "decoy": "bird_slit_open_plain"},
+	"bird_slit_open_plain": {"name": "bird, slit eye, beak open, plain crest", "decoy": "bird_dot_open_plain"},
+	"bird_dot_shut_tipped": {"name": "bird, dot eye, beak shut, tipped crest", "decoy": "bird_dot_shut_plain"},
+	"bird_slit_open_tipped": {"name": "bird, slit eye, beak open, tipped crest", "decoy": "bird_slit_open_plain"},
+	"bird_bare": {"name": "bird, dot eye, beak shut, no crest", "decoy": "bird_dot_shut_plain"},
+	"bird_closed": {"name": "bird, eyes closed, beak shut, plain crest", "decoy": "bird_dot_shut_plain"},
+	"serpent_dot_fork_rattle": {"name": "serpent, dot eye, forked tongue, rattle tail", "decoy": "serpent_slit_fork_rattle"},
+	"serpent_slit_fork_rattle": {"name": "serpent, slit eye, forked tongue, rattle tail", "decoy": "serpent_dot_fork_rattle"},
+	"serpent_dot_line_rattle": {"name": "serpent, dot eye, straight tongue, rattle tail", "decoy": "serpent_slit_line_rattle"},
+	"serpent_slit_line_rattle": {"name": "serpent, slit eye, straight tongue, rattle tail", "decoy": "serpent_dot_line_rattle"},
+	"serpent_dot_fork_tuft": {"name": "serpent, dot eye, forked tongue, feather tail", "decoy": "serpent_dot_fork_rattle"},
+	"serpent_slit_line_tuft": {"name": "serpent, slit eye, straight tongue, feather tail", "decoy": "serpent_slit_line_rattle"},
+	"serpent_bare": {"name": "serpent, dot eye, forked tongue, rattle tail, no head feathers", "decoy": "serpent_dot_fork_rattle"},
+	"serpent_closed": {"name": "serpent, eyes closed, forked tongue, rattle tail", "decoy": "serpent_dot_fork_rattle"},
+	"grey_dot_ring_plain": {"name": "grey alien, dot eyes, ring forehead mark", "decoy": "grey_slit_ring_plain"},
+	"grey_slit_ring_plain": {"name": "grey alien, slit eyes, ring forehead mark", "decoy": "grey_dot_ring_plain"},
+	"grey_dot_dot_plain": {"name": "grey alien, dot eyes, dot forehead mark", "decoy": "grey_slit_dot_plain"},
+	"grey_slit_dot_plain": {"name": "grey alien, slit eyes, dot forehead mark", "decoy": "grey_dot_dot_plain"},
+	"grey_dot_ring_antennae": {"name": "grey alien, dot eyes, ring forehead mark, antennae", "decoy": "grey_dot_ring_plain"},
+	"grey_slit_dot_antennae": {"name": "grey alien, slit eyes, dot forehead mark, antennae", "decoy": "grey_slit_dot_plain"},
+	"grey_bare": {"name": "grey alien, dot eyes, no forehead mark", "decoy": "grey_dot_ring_plain"},
+	"grey_closed": {"name": "grey alien, eyes closed, ring forehead mark", "decoy": "grey_dot_ring_plain"},
+	"capybara_dot_whiskers_bare": {"name": "capybara, dot eye, whiskers", "decoy": "capybara_slit_whiskers_bare"},
+	"capybara_slit_whiskers_bare": {"name": "capybara, slit eye, whiskers", "decoy": "capybara_dot_whiskers_bare"},
+	"capybara_dot_clean_bare": {"name": "capybara, dot eye, no whiskers", "decoy": "capybara_slit_clean_bare"},
+	"capybara_slit_clean_bare": {"name": "capybara, slit eye, no whiskers", "decoy": "capybara_dot_clean_bare"},
+	"capybara_dot_whiskers_orange": {"name": "capybara, dot eye, whiskers, orange on head", "decoy": "capybara_dot_whiskers_bare"},
+	"capybara_slit_clean_orange": {"name": "capybara, slit eye, no whiskers, orange on head", "decoy": "capybara_slit_clean_bare"},
+	"capybara_bare": {"name": "capybara, dot eye, whiskers, no ear", "decoy": "capybara_dot_whiskers_bare"},
+	"capybara_closed": {"name": "capybara, eyes closed, whiskers", "decoy": "capybara_dot_whiskers_bare"},
+	"alien_dot_fork_up": {"name": "alien totem, dot core, forked crown, arms up", "decoy": "alien_slit_fork_up"},
+	"alien_slit_fork_up": {"name": "alien totem, slit core, forked crown, arms up", "decoy": "alien_dot_fork_up"},
+	"alien_dot_tee_up": {"name": "alien totem, dot core, tee crown, arms up", "decoy": "alien_slit_tee_up"},
+	"alien_slit_tee_up": {"name": "alien totem, slit core, tee crown, arms up", "decoy": "alien_dot_tee_up"},
+	"alien_dot_fork_down": {"name": "alien totem, dot core, forked crown, arms down", "decoy": "alien_dot_fork_up"},
+	"alien_slit_tee_down": {"name": "alien totem, slit core, tee crown, arms down", "decoy": "alien_slit_tee_up"},
+	"alien_bare": {"name": "alien totem, dot core, forked crown, arms up, no side dots", "decoy": "alien_dot_fork_up"},
+	"alien_closed": {"name": "alien totem, bar core, forked crown, arms up", "decoy": "alien_dot_fork_up"},
 }
-const PLATE_COUNT := 16
+const FAMILIES := ["bird", "serpent", "grey", "capybara", "alien"]
+const PLATE_COUNT := 20
 const SEQ_LEN := 6
 
 ## Mosaic piece backs. Pairs share a colour so the agent has to describe the SHAPE.
@@ -86,15 +110,34 @@ static func slot_text(slot: int) -> String:
 
 ## burst > 0 forces the burst vent number (tests); otherwise random.
 func deal(rng: RandomNumberGenerator, burst := 0) -> void:
-	var ids: Array = SYMBOLS.keys()
-	var plates: Array = ids.duplicate()
-	_shuffle(plates, rng)
+	var plates: Array = []
+	var seq: Array = []
+	while seq.size() < SEQ_LEN:      # redo the pick until 6 plates have their decoy on the wall too
+		var counts := {}
+		for f: String in FAMILIES:
+			counts[f] = 4
+		var moves := 0
+		while moves < 3:
+			var src: String = FAMILIES[rng.randi() % FAMILIES.size()]
+			var dst: String = FAMILIES[rng.randi() % FAMILIES.size()]
+			var low := 4 if src in ["grey", "alien"] else 2      # both alien kinds never drop below 4
+			if src == dst or counts[src] <= low or counts[dst] >= 6:
+				continue
+			counts[src] -= 1
+			counts[dst] += 1
+			moves += 1
+		plates = []
+		for f: String in FAMILIES:
+			var fam: Array = SYMBOLS.keys().filter(func(id: String): return id.get_slice("_", 0) == f)
+			_shuffle(fam, rng)
+			plates.append_array(fam.slice(0, counts[f]))
+		_shuffle(plates, rng)
+		seq = plates.filter(func(id: String): return plates.has(SYMBOLS[id]["decoy"]))
+		_shuffle(seq, rng)
+		seq = seq.slice(0, SEQ_LEN)
 	var rot: Array = []
 	for i in PLATE_COUNT:
 		rot.append(rng.randf_range(0.0, TAU))      # every plate sits at a random angle
-	var seq: Array = ids.duplicate()
-	_shuffle(seq, rng)
-	seq = seq.slice(0, SEQ_LEN)
 	# mosaic: one of 8 pictures, 6 random holes, 6 of the 10 glyphs, one per hole
 	var picture := rng.randi() % PICTURES.size()
 	var cells: Array = range(SLOTS)

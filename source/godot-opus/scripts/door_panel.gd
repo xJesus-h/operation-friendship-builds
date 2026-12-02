@@ -1,5 +1,5 @@
 extends Panel
-## Agent's close-up of the living door: 16 plates (Simon Says, each plate turned at a random angle),
+## Agent's close-up of the living door: 20 plates (5 x 4) (Simon Says, each plate turned at a random angle),
 ## then the broken mosaic: a 4 x 3 frame showing one of 8 pictures with 6 empty holes, and 6 face-down
 ## pieces (agent sees only a coloured glyph). Clicking a piece = picking it up (solo: reading it out).
 ## Only shows agent_view data. Emits what the agent pressed; game.gd applies the rules.
@@ -11,7 +11,7 @@ signal mosaic_ask(piece: int)
 const Plate := preload("res://scripts/symbol_plate.gd")
 const DoorData := preload("res://scripts/door_data.gd")
 const C := 88.0    # mosaic cell / piece size
-const PC := 90.0   # door plate size (4 x 4)
+const PC := 90.0   # door plate size (5 x 4)
 
 var title: Label
 var grid: GridContainer
@@ -33,8 +33,8 @@ func setup(view: Dictionary) -> void:
 	title.size = Vector2(600, 28)
 	add_child(title)
 	grid = GridContainer.new()
-	grid.columns = 4
-	grid.position = Vector2(127, 40)
+	grid.columns = 5
+	grid.position = Vector2(80, 40)
 	add_child(grid)
 	for i in view["plates"].size():
 		var b := _btn(grid, PC)
