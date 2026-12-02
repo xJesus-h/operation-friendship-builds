@@ -16,6 +16,7 @@ const NetTest := preload("res://scripts/net_autotest.gd")
 const Lobby := preload("res://scripts/lobby.gd")
 const MenuUI := preload("res://scripts/menu_ui.gd")
 const LobbyTest := preload("res://scripts/lobby_autotest.gd")
+const OnlineTest := preload("res://scripts/online_autotest.gd")
 
 var game: Node3D
 var testing := false
@@ -42,6 +43,9 @@ var lobby_ip := ""          # guest: the host's address (back to it if a role sw
 var swap_wait := 10.0       # s to reach the agent after a role swap (the agent side waits twice that)
 var swap_join_port := 0     # test hook: join this port instead after a swap (= unreachable agent)
 var swap_gen := 0           # bumps on every swap attempt / leave, so stale swap timeouts do nothing
+var lobby_online := false   # this lobby runs over the internet relay (room code), not LAN
+var lobby_code := ""        # guest, ONLINE: the room code it joined
+var relay_override := ""    # test hook: relay URL (else Net.relay_url: --relay=URL / settings / default)
 
 func _ready() -> void:
 	if embedded:
@@ -52,6 +56,12 @@ func _ready() -> void:
 		var lt := LobbyTest.new()
 		add_child(lt)
 		lt.run.call_deferred(self)
+		return
+	if "--online-test" in args:
+		testing = true
+		var ot := OnlineTest.new()
+		add_child(ot)
+		ot.run.call_deferred(self)
 		return
 	if "--lobbyshots" in args:
 		_lobbyshots.call_deferred()
@@ -111,7 +121,7 @@ func _spawn() -> void:
 	if link:
 		link.game = game
 		link.send_view()          # the van gets the new run's partner_view (never agent_view)
-		_add_cctv(game, link.send_cam)   # live CCTV from the agent's world to the van
+		_add_cctv(game, link.send_cam, link.online)   # live CCTV from the agent's world to the van
 	# Mission 1 opens on the intro video (skippable). Tests and dev shot tools start without it.
 	var args := OS.get_cmdline_user_args()
 	if not testing and not ("--shots" in args or "--handshots" in args or "--routeshots" in args or "--artshots" in args or "--v5shots" in args or "--cutshots" in args or "--corridorshots" in args):
@@ -356,6 +366,9 @@ func cfg_set(key: String, value) -> void:
 	c.set_value("player", key, value)
 	c.save(cfg_path)
 
+func relay_url() -> String:
+	return relay_override if relay_override != "" else Net.relay_url(cfg_path)
+
 func _new_link() -> Node:
 	_drop_link()
 	link = Net.new()
@@ -384,17 +397,26 @@ func shutdown() -> void:
 	_close_menu()
 
 # ---------------------------------------------------------------- lobby (host = slot 0, guest = slot 1)
-func lobby_host(msg := "") -> void:
+## `online`: open a room on the internet relay (the friend types its code) instead of a LAN server.
+func lobby_host(msg := "", online := false) -> void:
 	swap_gen += 1
+	lobby_online = online
 	_drop_lobby()
 	_new_link()
-	if link.host(lobby_port) != OK:
+	if online:
+		if link.host_online(relay_url()) != OK:
+			_main_menu("Could not reach the online relay (%s)." % relay_url())
+			return
+	elif link.host(lobby_port) != OK:
 		_main_menu("Could not open port %d — is another game already hosting on this PC?" % lobby_port)
 		return
 	lobby = Lobby.new()
 	lobby.name = "Lobby"
 	add_child(lobby)
-	lobby.setup_host(link, cfg_get("name", "Player 1"), Net.lan_ip(), lobby_port)
+	lobby.setup_host(link, cfg_get("name", "Player 1"), Net.lan_ip(), lobby_port, online)
+	if online:
+		link.room_ready.connect(lobby.set_code)
+		link.relay_failed.connect(_on_relay_failed, CONNECT_DEFERRED)
 	lobby.swap_answer.connect(_on_swap_answer, CONNECT_DEFERRED)   # never drop the link inside its own poll
 	_show_menu().show_lobby(lobby, msg)
 
@@ -405,6 +427,7 @@ func lobby_join(ip: String, msg := "") -> void:
 		ip = "127.0.0.1"
 	cfg_set("last_ip", ip)
 	lobby_ip = ip
+	lobby_online = false
 	_drop_lobby()
 	_new_link()
 	lobby = Lobby.new()
@@ -415,6 +438,33 @@ func lobby_join(ip: String, msg := "") -> void:
 		_main_menu("Could not start a connection to %s." % ip)
 		return
 	lobby.left.connect(func(): _main_menu("No lobby at %s:%d any more — the host left, or isn't hosting." % [ip, lobby_port]), CONNECT_DEFERRED)
+	_guest_lobby_signals(msg)
+
+## ONLINE guest: join the friend's room on the relay by its code.
+func lobby_join_online(code: String, msg := "") -> void:
+	swap_gen += 1
+	code = code.strip_edges().to_upper().replace(" ", "")
+	if code == "":
+		_main_menu("Type your friend's room code first.")
+		return
+	cfg_set("last_code", code)
+	lobby_code = code
+	lobby_online = true
+	_drop_lobby()
+	_new_link()
+	lobby = Lobby.new()
+	lobby.name = "Lobby"
+	add_child(lobby)
+	lobby.setup_guest(link, cfg_get("name", "Player 2"), "", 0, code)
+	if link.join_online(relay_url(), code) != OK:
+		_main_menu("Could not reach the online relay (%s)." % relay_url())
+		return
+	lobby.left.connect(func():
+		var why: String = link.relay_error() if link else ""
+		_main_menu(why if why != "" else "Lost room %s — your friend left." % code), CONNECT_DEFERRED)
+	_guest_lobby_signals(msg)
+
+func _guest_lobby_signals(msg: String) -> void:
 	lobby.start.connect(_on_lobby_start, CONNECT_DEFERRED)
 	link.view_received.connect(_on_view)     # the game began (or was already running): this side is the van
 	link.cam_frame.connect(_on_cam_frame)
@@ -445,14 +495,25 @@ func lobby_start() -> void:
 			if gen == swap_gen:
 				_swap_failed_host("your friend's PC didn't answer"))
 
-## HOST (van) during a swap: the guest opened its server (ok) or could not (stay in the lobby).
-func _on_swap_answer(ok: bool) -> void:
+## HOST (van) during a swap: the guest opened its server / online room (ok) or could not (stay in the lobby).
+func _on_swap_answer(ok: bool, code := "") -> void:
 	if not ok:
 		swap_gen += 1
 		lobby.reopen()
-		_show_menu().show_lobby(lobby, "Role swap failed: your friend's PC couldn't open port %d. Try again, or take the AGENT card yourself." % (lobby_port + 1))
+		var why := "your friend couldn't open a new online room" if lobby_online else "your friend's PC couldn't open port %d" % (lobby_port + 1)
+		_show_menu().show_lobby(lobby, "Role swap failed: %s. Try again, or take the AGENT card yourself." % why)
 		return
 	swap_gen += 1             # the answer came: its own timeout is void
+	if lobby_online:
+		var g := swap_gen
+		_drop_lobby()
+		_drop_link()
+		join_game("", 0, func(): if g == swap_gen: _swap_failed_host("couldn't join room %s" % code), code)
+		_show_menu().show_wait("Swapping roles…\nJoining the agent's room %s." % code)
+		get_tree().create_timer(swap_wait).timeout.connect(func():
+			if g == swap_gen:
+				_swap_failed_host("couldn't join room %s" % code))
+		return
 	var ip: String = link.peer_address()
 	var port: int = swap_join_port if swap_join_port > 0 else lobby_port + 1
 	var gen := swap_gen
@@ -467,7 +528,10 @@ func _on_swap_answer(ok: bool) -> void:
 func _swap_failed_host(why: String) -> void:
 	print("LOBBY: swap failed on the host side: ", why)
 	_drop_link()
-	lobby_host("Role swap failed: %s. Back in the lobby — your friend will rejoin." % why)
+	if lobby_online:
+		lobby_host("Role swap failed: %s. New room — give your friend the new code." % why, true)
+	else:
+		lobby_host("Role swap failed: %s. Back in the lobby — your friend will rejoin." % why)
 
 ## GUEST: the host pressed START.
 func _on_lobby_start(mode: String, port: int) -> void:
@@ -480,6 +544,9 @@ func _on_lobby_start(mode: String, port: int) -> void:
 	swap_gen += 1
 	var gen := swap_gen
 	_show_menu().show_wait("Swapping roles…\nYou're the AGENT: the game runs on your PC.")
+	if lobby_online:
+		_swap_online_guest(gen)
+		return
 	var srv := ENetMultiplayerPeer.new()
 	if srv.create_server(port, 1) != OK:
 		lobby.answer_swap(false)
@@ -502,6 +569,48 @@ func _on_lobby_start(mode: String, port: int) -> void:
 			coop_mode = false
 			lobby_join(lobby_ip, "Role swap failed: your friend couldn't reach your PC (firewall?). Back in the lobby."))
 
+## GUEST (becomes the AGENT), ONLINE swap: open a new relay room, send its code over the old link, host there.
+func _swap_online_guest(gen: int) -> void:
+	var rp = Net.RelayPeer.new()
+	var ok: bool = rp.host(relay_url()) == OK
+	var t0 := Time.get_ticks_msec()
+	while ok and rp.room_code == "" and rp.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED \
+			and Time.get_ticks_msec() - t0 < swap_wait * 1000.0:
+		rp.poll()                 # not this tree's multiplayer peer yet: poll it by hand
+		await get_tree().process_frame
+	if gen != swap_gen or lobby == null:
+		rp.close()
+		return
+	if not ok or rp.room_code == "":
+		rp.close()
+		lobby.answer_swap(false)
+		lobby.phase = "lobby"
+		_show_menu().show_lobby(lobby, "Role swap failed: couldn't open a new online room. Ask the host to take the AGENT card, or try again.")
+		return
+	lobby.answer_swap(true, rp.room_code)
+	await get_tree().create_timer(0.3).timeout      # let the answer leave before the lobby link goes
+	if gen != swap_gen:
+		rp.close()
+		return
+	_drop_lobby()
+	_drop_link()
+	host_game(0, rp)
+	_show_menu().show_wait("Swapping roles…\nYou're the AGENT: waiting for the van to join room %s." % rp.room_code)
+	get_tree().create_timer(swap_wait * 2.0).timeout.connect(func():
+		if gen == swap_gen:
+			print("LOBBY: online swap failed on the guest side")
+			_main_menu("Role swap failed: your friend couldn't join your room. They have opened a new room — ask for its code."))
+
+## ONLINE host: the relay is gone (unreachable / refused / lost).
+func _on_relay_failed(msg: String) -> void:
+	print("RELAY: ", msg)
+	if lobby and lobby.is_host():
+		_main_menu(msg)
+	elif game and coop_mode:
+		game.set_caption("[ONLINE RELAY LOST — the van can't reconnect. %s]" % msg, 10.0)
+	elif link:
+		_main_menu(msg)
+
 func _banner(text: String) -> void:
 	if wait_layer:
 		wait_layer.queue_free()
@@ -520,13 +629,17 @@ func _banner(text: String) -> void:
 
 ## AGENT = HOST. Waits for the van, then the mission starts (one shared clock on this machine).
 ## `ready_peer`: an ENet server already opened (the lobby's role swap).
-func host_game(port := Net.PORT, ready_peer: ENetMultiplayerPeer = null) -> bool:
+func host_game(port := Net.PORT, ready_peer: MultiplayerPeer = null) -> bool:
 	coop_mode = true
 	_new_link()
 	if link.host(port, ready_peer) != OK:
 		_banner("Could not open port %d — is another game already hosting?" % port)
 		return false
-	_banner("HOSTING — tell the van operator your IP:  %s   (port %d)\nSame PC: 127.0.0.1\n\nWaiting for the van to join…" % [Net.lan_ip(), port])
+	if link.online:
+		link.relay_failed.connect(_on_relay_failed, CONNECT_DEFERRED)
+		_banner("ONLINE — room %s\n\nWaiting for the van to join…" % link.room_code())
+	else:
+		_banner("HOSTING — tell the van operator your IP:  %s   (port %d)\nSame PC: 127.0.0.1\n\nWaiting for the van to join…" % [Net.lan_ip(), port])
 	link.peer_joined.connect(_on_van_joined)
 	link.peer_left.connect(_on_van_lost)
 	return true
@@ -549,10 +662,12 @@ func _on_van_joined() -> void:
 
 ## VAN = CLIENT. Everything it shows comes from the host.
 ## `on_fail`: what to do when nobody answers (the lobby's role swap goes back to the lobby).
-func join_game(ip: String, port := Net.PORT, on_fail := Callable()) -> void:
+## `code`: ONLINE, join this relay room instead of ip:port.
+func join_game(ip: String, port := Net.PORT, on_fail := Callable(), code := "") -> void:
 	_new_link()
-	_banner("Joining %s:%d…" % [ip, port])
-	if link.join(ip, port) != OK:
+	_banner(("Joining room %s…" % code) if code != "" else ("Joining %s:%d…" % [ip, port]))
+	var err: int = link.join_online(relay_url(), code) if code != "" else link.join(ip, port)
+	if err != OK:
 		if on_fail.is_valid():
 			on_fail.call()
 		else:
@@ -711,11 +826,11 @@ func _vanshots() -> void:
 
 
 # ---------------------------------------------------------------- live CCTV
-func _add_cctv(g: Node, out: Callable) -> void:
+func _add_cctv(g: Node, out: Callable, online := false) -> void:
 	var c := Cctv.new()
 	c.name = "Cctv"
 	g.add_child(c)
-	c.setup(g, out)
+	c.setup(g, out, online)
 
 func _on_cam_frame(i: int, jpg: PackedByteArray) -> void:
 	if van_ui and is_instance_valid(van_ui):

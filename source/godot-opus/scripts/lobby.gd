@@ -7,6 +7,7 @@ extends Node
 ##   "normal" = the host claimed AGENT: the host's machine runs the authoritative game, the guest is the van.
 ##   "swap"   = the host claimed VAN: the game must run on the agent's machine, so the guest opens an ENet
 ##              server on `port` and the host re-joins it (boot.gd does the actual swap).
+##              ONLINE: the guest opens a new relay room instead and sends its code back with "swap_ok".
 
 const AGENT := "agent"
 const VAN := "van"
@@ -14,7 +15,7 @@ const VAN := "van"
 signal changed                      # st changed (redraw)
 signal note(text: String)           # a short message for this player (rejected claim, …)
 signal start(mode: String, port: int)   # guest: the host pressed START
-signal swap_answer(ok: bool)        # host: the guest opened (or could not open) the swap server
+signal swap_answer(ok: bool, code: String)   # host: the guest opened (or could not open) the swap server / room
 signal left                         # guest: lost the host (left / closed / never found)
 
 var link: Node                      # net.gd
@@ -27,23 +28,28 @@ var st := {
 	"guest_in": false,
 	"ip": "127.0.0.1",
 	"port": 24680,
+	"online": false,                # ONLINE = over the relay with a room code (else LAN by IP)
+	"code": "",                     # ONLINE: the room code ("" until the relay answers)
 }
 
-func setup_host(l: Node, my_name: String, ip: String, port: int) -> void:
+func setup_host(l: Node, my_name: String, ip: String, port: int, online := false) -> void:
 	link = l
 	me = 0
 	st["names"][0] = clean_name(my_name, 0)
 	st["ip"] = ip
 	st["port"] = port
+	st["online"] = online
 	link.peer_joined.connect(_on_guest_joined)
 	link.peer_left.connect(_on_guest_left)
 
-func setup_guest(l: Node, my_name: String, ip: String, port: int) -> void:
+func setup_guest(l: Node, my_name: String, ip: String, port: int, code := "") -> void:
 	link = l
 	me = 1
 	st["names"][1] = clean_name(my_name, 1)
 	st["ip"] = ip
 	st["port"] = port
+	st["online"] = code != ""
+	st["code"] = code
 	link.joined.connect(func(): act("name", st["names"][1]))
 	link.peer_left.connect(_on_lost)
 	link.join_failed.connect(_on_lost)
@@ -89,10 +95,15 @@ func reopen() -> void:
 	st["ready"] = [false, false]
 	_push()
 
-## Guest -> host during a swap: could the guest open its server?
-func answer_swap(ok: bool) -> void:
+## HOST, ONLINE: the relay opened the room.
+func set_code(code: String) -> void:
+	st["code"] = code
+	_push()
+
+## Guest -> host during a swap: could the guest open its server? ONLINE: `code` = the guest's new room.
+func answer_swap(ok: bool, code := "") -> void:
 	if not is_host() and link.connected():
-		rq.rpc_id(1, "swap_ok" if ok else "swap_fail", null)
+		rq.rpc_id(1, "swap_ok" if ok else "swap_fail", code)
 
 # ---------------------------------------------------------------- host side
 func _on_guest_joined() -> void:
@@ -115,7 +126,7 @@ func rq(kind: String, arg) -> void:
 		return
 	if kind == "swap_ok" or kind == "swap_fail":
 		if phase == "starting":
-			swap_answer.emit(kind == "swap_ok")
+			swap_answer.emit(kind == "swap_ok", str(arg) if arg != null else "")
 		return
 	if phase == "lobby":
 		_apply(1, kind, arg)
