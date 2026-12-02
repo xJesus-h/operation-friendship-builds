@@ -497,6 +497,8 @@ func lobby_start() -> void:
 
 ## HOST (van) during a swap: the guest opened its server / online room (ok) or could not (stay in the lobby).
 func _on_swap_answer(ok: bool, code := "") -> void:
+	if lobby == null or link == null:   # deferred: the host may have left the lobby meanwhile
+		return
 	if not ok:
 		swap_gen += 1
 		lobby.reopen()
@@ -682,7 +684,18 @@ func join_game(ip: String, port := Net.PORT, on_fail := Callable(), code := "") 
 	link.cam_frame.connect(_on_cam_frame)
 
 func _on_agent_lost() -> void:
-	_banner("The agent's game closed. (Link lost)")
+	# back to a usable menu; the agent keeps the run, rejoining through the lobby gets the live view again
+	if van_layer:
+		van_layer.queue_free()
+		van_layer = null
+	if van_room:
+		van_room.queue_free()
+		van_room = null
+	van_ui = null
+	van = null
+	room_t = -1.0
+	# deferred: never drop the link inside its own poll
+	_main_menu.call_deferred("Link to the agent lost. Rejoin from PLAY TOGETHER if their game is still running.")
 
 func _on_view(view: Dictionary, snap: Dictionary) -> void:
 	print("VAN: got the run's partner_view (state %s, %.0f s left)" % [snap.get("state", "?"), snap.get("t", 0.0)])
