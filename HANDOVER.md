@@ -26,7 +26,7 @@ one (keys 1–9) → elevator: side door, crawl/jump/shimmy route to the crowbar
 Simon Says (16 plates, random 6-symbol sequence) → two-key mosaic → whiteout "LAST WEEK". Timer 5:00.
 
 ## Where things are
-- **Source:** `source/godot-opus/` in the builds repo (this handover sits next to it). Godot project root.
+- **Source:** `source/godot/` in the builds repo (this handover sits next to it). Godot project root.
 - **Builds:** `v4/`, `v5c/`, `v5d/`, `v5e/`, `v5g/` in the repo (Windows zip + web zip each).
 - **Blender:** `blender/blend/*.blend`, `blender/glb/*.glb`, `blender/build_props.py` (also inside the
   source at `art/blender/` and `art/props/`). Muse's 8 props came from branch `muse-blender-props` (PR #6,

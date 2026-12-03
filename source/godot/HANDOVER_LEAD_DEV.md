@@ -1,5 +1,5 @@
 # Handover to Lead Dev — Mission 1 foundation
-**Opus account: Pro ([email removed]), NOT Team — switched 2 Dec 2026 at Tyrone's instruction.** Tyrone passes this handover to Opus himself; Muse does not contact Lead Dev directly for Operation Friendship.
+**Account: Pro, not Team (switched 2 Dec 2026 at Tyrone's instruction).**
 
 State at handover: all four steps of `../fable-foundation-prompt.md` are built and the
 auto-test passes (67 checks) headless and in the exported Linux binary. Nothing is
@@ -221,7 +221,7 @@ door are the next passes (Muse's order of work). Gameplay rules, timer, route, d
   last-frame angle -> camera glides into the first-person camera, no cut). Video intro retired
   (`cutscenes/` removed). HUD hidden during the intro. Auto-test 120 PASS (video checks replaced by
   real-time intro checks). Dev tool: `-- --cutshots`.
-- **V5f — Muse's 8 props in the room** (her branch `muse-blender-props`, PR #6 not merged by Opus):
+- **V5f — Muse's 8 props in the room** (her branch `muse-blender-props`, PR #6 not merged by Lead Dev):
   crate_ammo, crate_ammo_open, debris_pack, cable_tray x2 (origin = ceiling mount), wall_pipes,
   fire_extinguisher, floor_drain, bucket_mop — placed in `world._dress()`. Extinguisher, drain and
   bucket/mop are not in the cutscene frame, so they sit outside the intro camera's view. 120 PASS.
