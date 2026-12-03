@@ -782,6 +782,20 @@ func breaker_panel(lamps: Array) -> void:
 		lamp_meshes.append(box(lp + Vector3(0, 0.1, 0.01), Vector3(0.05, 0.035, 0.02), Color.WHITE, false, 0.0, pan))
 		label(str(i + 1), lp + Vector3(0, -0.11, 0.01), 0.0, Color.BLACK, 20, pan)
 	set_lamps(lamps)
+	# TEST breaker (key 0): first-run practice, wired to nothing
+	var tp := box(Vector3(12.25, 1.45, -1.97), Vector3(0.3, 0.5, 0.06), Color(0.85, 0.7, 0.2), true)
+	label("TEST", Vector3(0, 0.17, 0.04), 0.0, Color.BLACK, 20, tp)
+	box(Vector3(0, -0.02, 0.04), Vector3(0.09, 0.12, 0.03), Color(0.15, 0.15, 0.16), false, 0.0, tp)
+	test_lamp_mesh = box(Vector3(0, 0.08, 0.05), Vector3(0.05, 0.035, 0.02), Color.WHITE, false, 0.0, tp)
+	label("0", Vector3(0, -0.14, 0.05), 0.0, Color.BLACK, 20, tp)
+	test_lamp(false)
+
+var test_lamp_mesh: MeshInstance3D
+func test_lamp(on: bool) -> void:
+	var m: StandardMaterial3D = test_lamp_mesh.material_override
+	m.albedo_color = Color(1, 0.75, 0.2) if on else Color(0.12, 0.14, 0.12)
+	m.emission_enabled = on
+	m.emission = Color(1, 0.75, 0.2)
 
 func set_lamps(lamps: Array) -> void:
 	for i in lamp_meshes.size():

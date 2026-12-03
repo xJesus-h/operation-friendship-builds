@@ -44,6 +44,7 @@ var valve := ""                # serial the agent read out, waiting to be worked
 var valve_t := 0.0
 var cranking := false
 var last_crank := 0.0
+const CRANK_SPEED := TAU * 0.4  # radians/s the bot turns the wheel (4 turns ~ 10 s)
 var plan_line := ""            # the flips the bot calls once it has the lamps
 
 func _init(partner_view: Dictionary) -> void:
@@ -78,12 +79,12 @@ func tick(g, d: float) -> void:
 			var o: int = g.overflow_of(m)
 			g.say(BLEED % ["ABC"[m], "ABC"[o], view["vents"]["bleed"][o]], 6.0)
 			cranking = true
-			g.van_request("crank", true)
+	if cranking:
+		g.van_request("crank", d * CRANK_SPEED)
 	# stop when the valve has turned (crank snaps back to 0) or the beat is over
 	if cranking and (g.state != g.S.VENTS or (last_crank > 0.5 and g.crank < last_crank)):
 		cranking = false
 		valve = ""
-		g.van_request("crank", false)
 	last_crank = g.crank
 	if g.code_ok and not g.jammed and g.state == g.S.ELEVATOR:
 		var want: bool = g.lift_p < HOLD_ON or (holding and g.lift_p < HOLD_OFF)

@@ -2,7 +2,7 @@ extends Control
 ## VAN operator's computer (V6, thin client): menu bar (CAMERAS / VENTS / HACK / DOOR / MOSAIC / RADIO),
 ## one screen at a time, the SHARED timer (host's clock), objective, event log from the host.
 ## Shows ONLY partner_view + the host snapshot. Every button is a request to the host.
-## Mouse driven; Space = HOLD the lift brake (HACK) / CRANK (VENTS), P = ping, R = restart when it's over.
+## Mouse driven (drag the CRANK wheel round in circles on VENTS); Space = HOLD the lift brake (HACK), P = ping, R = restart when it's over.
 ## Look: cel-style flat panels, black borders, teal metal + rusty orange + khaki to match the soldier/room.
 
 const VanGame := preload("res://scripts/van_game.gd")
@@ -36,7 +36,8 @@ var vent_steps: Label
 var valve_btns := {}             # serial -> valve button on the manifold
 var main_btns: Array = []        # MAIN A/B/C open/shut toggles
 var press_bars: Array = []       # pressure bar per main
-var crank_btn: Button
+var crank_wheel: Wheel
+var test_btn: Button
 var crank_bar: ProgressBar
 var vent_status: Label
 var hack_steps: Label
@@ -257,7 +258,7 @@ func _tick_cams(delta: float) -> void:
 
 ## VENTS: valve manifold. 3 mains x 3 valves (serials only), each main's BLEED tap, pressure gauges.
 ## The agent sees which pipe pours; the van sees the plumbing. Select valve -> shut its main -> agent bleeds
-## the main it overflows into -> hold CRANK till the seized valve turns.
+## the main it overflows into -> drag the CRANK wheel round till the seized valve turns.
 func _build_vents(page: VBoxContainer) -> void:
 	vent_steps = _lbl("", 17, Color(0.85, 0.95, 0.9))
 	page.add_child(vent_steps)
@@ -294,11 +295,18 @@ func _build_vents(page: VBoxContainer) -> void:
 					row.add_child(_btn("BLEED ▸ tell agent", func(): vg.request("call", {"kind": "bleed", "value": s}), 14))
 				else:
 					row.add_child(_lbl("BLEED", 16, C_TEAL.lightened(0.4)))
-	crank_btn = _btn("CRANK (hold)", func(): pass, 22)
-	crank_btn.button_down.connect(func(): vg.crank(true))
-	crank_btn.button_up.connect(func(): vg.crank(false))
-	crank_btn.custom_minimum_size = Vector2(260, 54)
-	page.add_child(crank_btn)
+	var crow := HBoxContainer.new()
+	crow.add_theme_constant_override("separation", 20)
+	page.add_child(crow)
+	test_btn = _btn("TEST", vg.select.bind(Game.TEST_VALVE), 22)
+	test_btn.toggle_mode = true
+	test_btn.custom_minimum_size = Vector2(120, 44)
+	crow.add_child(test_btn)
+	crank_wheel = Wheel.new()
+	crank_wheel.custom_minimum_size = Vector2(150, 150)
+	crank_wheel.on_turn = vg.crank
+	crow.add_child(crank_wheel)
+	crow.add_child(_lbl("CRANK — drag round the wheel, clockwise.\n4 turns shut the selected valve.", 17))
 	crank_bar = ProgressBar.new()
 	crank_bar.max_value = 1.0
 	crank_bar.show_percentage = false
@@ -477,7 +485,13 @@ func refresh() -> void:
 	for s in valve_btns:
 		valve_btns[s].set_pressed_no_signal(s == sn.get("sel", ""))
 		valve_btns[s].disabled = st != "VENTS"
-	crank_btn.disabled = st != "VENTS"
+	test_btn.visible = sn.get("drill", "") == "valve"
+	test_btn.set_pressed_no_signal(sn.get("sel", "") == Game.TEST_VALVE)
+	crank_wheel.modulate = Color.WHITE if st == "VENTS" else Color(0.5, 0.5, 0.5)
+	var ang: float = sn.get("crank", 0.0) * Game.CRANK_RAD
+	if ang != crank_wheel.angle:
+		crank_wheel.angle = ang
+		crank_wheel.queue_redraw()
 	crank_bar.value = sn.get("crank", 0.0)
 	vent_status.text = "VALVE SHUT — water stopping." if sn.get("vent_shut", false) else \
 		("Pipes burst: %d" % sn.get("vent_bursts", 0) if sn.get("vent_bursts", 0) > 0 else "") + \
@@ -549,10 +563,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventKey and not ev.echo:
 		var k: int = ev.keycode
 		if k == KEY_SPACE:
-			if vg.st() == "VENTS":
-				vg.crank(ev.pressed)
-			else:
-				vg.hold(ev.pressed)
+			vg.hold(ev.pressed)
 		elif ev.pressed and k == KEY_P:
 			vg.ping()
 		elif ev.pressed and k == KEY_R and vg.st() in ["COMPLETE", "FAILED"]:
@@ -560,3 +571,37 @@ func _unhandled_input(ev: InputEvent) -> void:
 				boot.restart_van()
 			else:
 				vg.request("restart")
+
+## CRANK wheel (ink/cel, box-built look): drag round it clockwise; each bit of turn goes to the host as radians.
+## It turns with the host's crank progress, so a seized valve's wheel stays put.
+class Wheel extends Control:
+	var on_turn: Callable
+	var angle := 0.0
+	var _last := INF
+
+	func _gui_input(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			_last = (ev.position - size / 2).angle() if ev.pressed else INF
+		elif ev is InputEventMouseMotion and _last != INF:
+			var a: float = (ev.position - size / 2).angle()
+			var da := wrapf(a - _last, -PI, PI)     # screen y is down: + = clockwise
+			_last = a
+			if da > 0.0:
+				on_turn.call(da)
+
+	func _draw() -> void:
+		var c := size / 2
+		var r := minf(c.x, c.y) - 6
+		draw_circle(c, r + 4, Color.BLACK)
+		draw_circle(c, r, Color(0.9, 0.5, 0.18))
+		draw_circle(c, r - 14, Color.BLACK)
+		draw_circle(c, r - 18, Color(0.11, 0.16, 0.17))
+		for k in 3:
+			var d := Vector2.from_angle(angle + k * TAU / 3)
+			draw_line(c, c + d * (r - 8), Color.BLACK, 14)
+			draw_line(c, c + d * (r - 10), Color(0.25, 0.47, 0.5), 8)
+		var knob := c + Vector2.from_angle(angle) * (r - 7)
+		draw_circle(knob, 11, Color.BLACK)
+		draw_circle(knob, 8, Color(0.72, 0.68, 0.52))
+		draw_circle(c, 16, Color.BLACK)
+		draw_circle(c, 12, Color(0.25, 0.47, 0.5))
