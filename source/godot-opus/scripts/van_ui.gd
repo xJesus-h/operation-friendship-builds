@@ -261,6 +261,8 @@ func _tick_cams(delta: float) -> void:
 ## the main it overflows into -> drag the CRANK wheel round till the seized valve turns.
 func _build_vents(page: VBoxContainer) -> void:
 	vent_steps = _lbl("", 17, Color(0.85, 0.95, 0.9))
+	vent_steps.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # filled later, so _lbl's length test misses it
+	vent_steps.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.add_child(vent_steps)
 	var grid := HBoxContainer.new()
 	grid.add_theme_constant_override("separation", 40)
@@ -306,19 +308,24 @@ func _build_vents(page: VBoxContainer) -> void:
 	crank_wheel.custom_minimum_size = Vector2(150, 150)
 	crank_wheel.on_turn = vg.crank
 	crow.add_child(crank_wheel)
-	crow.add_child(_lbl("CRANK — drag round the wheel, clockwise.\n4 turns shut the selected valve.", 17))
+	var side := VBoxContainer.new()   # beside the wheel: the page is too short to stack these below it
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	crow.add_child(side)
+	side.add_child(_lbl("CRANK — drag round the wheel, clockwise.\n4 turns shut the selected valve.", 17))
 	crank_bar = ProgressBar.new()
 	crank_bar.max_value = 1.0
 	crank_bar.show_percentage = false
-	crank_bar.custom_minimum_size = Vector2(700, 16)
-	page.add_child(crank_bar)
-	page.add_child(_lbl("Every valve here is seized while its main is live. A gauge in the red bursts a pipe (-0:05, more water). Shutting the wrong valve floods a healthy pipe.", 15))
+	crank_bar.custom_minimum_size = Vector2(500, 16)
+	side.add_child(crank_bar)
+	side.add_child(_lbl("Every valve here is seized while its main is live. A gauge in the red bursts a pipe (-0:05, more water). Shutting the wrong valve floods a healthy pipe.", 15))
 	vent_status = _lbl("", 18, C_ORANGE)
-	page.add_child(vent_status)
+	side.add_child(vent_status)
 
 ## HACK: the panel wiring (which bus each breaker feeds + jumpers), live bus meters, then the lift brake.
 func _build_hack(page: VBoxContainer) -> void:
 	hack_steps = _lbl("", 17, Color(0.85, 0.95, 0.9))
+	hack_steps.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # filled later, so _lbl's length test misses it
+	hack_steps.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.add_child(hack_steps)
 	var l: Dictionary = vg.view["lift"]
 	var wiring := _panel()
@@ -339,7 +346,7 @@ func _build_hack(page: VBoxContainer) -> void:
 	meter_lbl = _lbl("", 26, Color.WHITE)
 	page.add_child(meter_lbl)
 	if vg.solo:
-		var row := HBoxContainer.new()
+		var row := HFlowContainer.new()   # wraps, so 12 buttons can't push the page off the right edge
 		page.add_child(row)
 		row.add_child(_lbl("Tell agent: flip ", 16))
 		for i in DoorData.BREAKERS:

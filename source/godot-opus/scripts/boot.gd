@@ -346,6 +346,7 @@ func _minishots() -> void:
 	var vp: Vector3 = game.world.vent_info[leak - 1]["pos"]
 	game.player.position = Vector3(vp.x - 2.6, 0, vp.z + 0.4)
 	game.hands.visible = false
+	game.hud.dialog_lbl.text = ""   # shot skips the intro; clear its leftover wake line
 	game.tick(0.1)
 	game.cam.look_at(vp + Vector3(0, -0.5, 0))
 	await _snap("mini_agent_vents")

@@ -870,7 +870,7 @@ func _tick_play(d: float) -> void:
 		bang_t -= d
 		if bang_t <= 0.0:
 			bang_done = true
-			set_caption("[BANGING FROM ABOVE — muffled voices, fists on the elevator doors]", 4.0)
+			set_caption("[BANGING FROM ABOVE — muffled voices, fists on the elevator doors, then gunshots]", 4.0)
 			say(Bot.BANGING, 4.0)
 
 	_tick_water(d)
