@@ -22,6 +22,14 @@ func adv(sec: float) -> void:
 	for i in n:
 		g.tick(0.05)
 
+## Mouse click on whatever is drawn at world point p (as the player would aim the cursor at it).
+func click(button: int, p: Vector3) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = true
+	ev.position = g.cam.unproject_position(p)
+	g._unhandled_input(ev)
+
 func near(a: float, b: float) -> bool:
 	return abs(a - b) < 0.01
 
@@ -51,16 +59,13 @@ func hold_move(mv: Vector2, sec: float) -> void:
 	adv(sec)
 	g.in_move = Vector2.ZERO
 
-func plate_of(id: String) -> int:
-	return g.door.agent_view["plates"].find(id)
-
 func run(boot: Node) -> void:
 	g = boot.game
 	print("--- 1. skeleton")
 	ok(g.state == S.INTRO and g.time_text() == "5:00", "starts in cold open, timer 5:00")
 	ok(g.world.vents.size() == 9 and g.world.pipe != null and g.world.elev_doors.size() == 2
-		and g.world.side_door != null and g.world.living_door != null and g.world.plates.size() == 16,
-		"world has pipe, 9 vents, elevator, side door, living door with 16 plates")
+		and g.world.side_door != null and g.world.living_door != null and g.world.dials.size() == 4,
+		"world has pipe, 9 vents, elevator, side door, living door with 4 dials")
 	ok(g.hud.tag_lbl.text == "CCTV — VAN" and g.hud.dialog_lbl.text == Bot.WAKE, "HUD partner tag + wake line")
 	ok(g.hands.hands.size() == 2, "two hands on the camera")
 	adv(1.0)
@@ -83,7 +88,7 @@ func run(boot: Node) -> void:
 	g.in_e = true
 	adv(2.5)
 	ok(g.state == S.PIPE, "releasing E resets the hold")
-	adv(0.6)
+	adv(0.6)   # E still held a moment past the lift: must not bleed the tap the agent stands under
 	g.in_e = false
 	ok(g.pipe_lifted and g.state == S.VENTS, "hold E 3 s lifts the pipe")
 	adv(2.0)
@@ -97,52 +102,81 @@ func run(boot: Node) -> void:
 	for vi in g.world.vent_info:
 		ids[str(vi["colour"]) + "/" + str(vi["shape"])] = true
 	ok(g.world.vent_info.size() == 9 and ids.size() == 9, "9 vents, each a unique colour + shape pair (and number 1-9)")
-	# V6 water split: agent sees serials (physical), van sees telemetry by serial only (data)
+	# water split: agent sees which pipe pours + its serial; the van only has the keypad
 	var bp: Vector3 = g.world.vent_info[g.vent_correct - 1]["pos"]
-	ok(g.vent_correct >= 1 and g.vent_correct <= 9 and g.world.steam.size() == 18
-		and Vector2(g.world.pours[0].position.x - bp.x, g.world.pours[0].position.z - bp.z).length() > 0.3,
-		"V6: burst vent hidden — steam on all 9 vents, water falls from the main, not from the burst vent")
+	ok(g.vent_correct >= 1 and g.vent_correct <= 9
+		and Vector2(g.world.pours[0].position.x - bp.x, g.world.pours[0].position.z - bp.z).length() < 0.3,
+		"water pours from the leaking vent")
 	var serials: Array = g.door.agent_view["vents"]["serials"]
 	var su0 := {}
 	for sr in serials:
 		su0[sr] = true
-	ok(serials.size() == 9 and su0.size() == 9, "V6: 9 different serials stencilled on the vents")
-	var rows: Array = g.door.partner_view["vents"]["rows"]
-	var by_serial_only := true
-	for r in rows:
-		if r.has("n") or r.has("num") or r.has("vent"):
-			by_serial_only = false
-	var cands: Array = DoorData.burst_serials(g.door.partner_view)
-	ok(rows.size() == 12 and by_serial_only and cands.size() == 2, "V6: van telemetry = 12 lines by serial only; 2 burst signatures (one is another room)")
-	ok(g.door.serial_of(g.vent_correct) in cands and cands.filter(func(c): return c in serials).size() == 1,
-		"V6: exactly one burst serial is on a vent in this room = the burst vent")
-	var twin: String = cands[0] if cands[1] == g.door.serial_of(g.vent_correct) else cands[1]
-	var diff := 0
-	for ci in twin.length():
-		if twin[ci] != g.door.serial_of(g.vent_correct)[ci]:
-			diff += 1
-	ok(diff == 1, "V6: the other-room burst serial is one lookalike character away (%s vs %s)" % [twin, g.door.serial_of(g.vent_correct)])
+	ok(serials.size() == 9 and su0.size() == 9, "9 different serials stencilled on the vents")
+	var vv: Dictionary = g.door.partner_view["vents"]
+	ok(not vv.has("leak") and vv["mains"].size() == 3 and vv["mains"][0].size() == 3 and vv["bleed"].size() == 3
+		and g.door.agent_view["vents"].has("leak"), "van has the manifold (3 mains x 3 serials + bleed taps), only the agent knows the leak")
 	adv(4.5)
-	ok(g.hud.dialog_lbl.text == g.bot.vent_call() and cands[0] in g.hud.dialog_lbl.text and cands[1] in g.hud.dialog_lbl.text,
-		"V6 solo bot calls both burst serials (it can't see the room)")
-	var w1: int = 1 if g.vent_correct != 1 else 2
-	var w2: int = 9 if g.vent_correct != 9 else 8
+	ok(g.hud.dialog_lbl.text == Bot.VENT_CALL, "solo bot asks for the serial of the pouring pipe")
+	ok(g.hud.steps_lbl.text.begins_with("○ Agent: read out the pouring"), "tutorial step card on the agent HUD")
+	var leak: int = g.vent_correct
+	var vm: int = DoorData.main_of(leak - 1)
+	var vo: int = Game.overflow_of(vm)
 	var t: float = g.time_left
-	key(KEY_0 + w1)
-	ok(near(g.time_left, t - 5.0) and g.state == S.VENTS and g.puff > 0.0, "wrong vent (key): -5 s, smoke puff")
-	ok(g.hud.dialog_lbl.text.ends_with(Bot.VENT_WRONG), "wrong vent partner line")
+	ok(not g.van_request("select", "ZZ-Z") and near(g.time_left, t - 3.0), "unknown valve: -3 s")
+	# valve is seized while its main is live
+	ok(g.drill == "" and g.van_request("select", g.door.leak_serial()) and not g.van_request("crank", PI) and g.crank == 0.0 and "NO MOTOR LINK" in g.caption,
+		"solo: no valve practice; van selects the valve, but the wheel is refused until it patches into the motor")
+	ok(not g.van_request("patch", "ZZ-Z") and g.patched == "" and g.van_request("patch", g.door.leak_serial()) and g.snapshot()["patched"] == g.sel,
+		"host only accepts a patch into the selected valve's motor")
+	ok(not g.van_request("crank", PI), "patched in, van drags the wheel")
+	adv(1.0)
+	ok(g.crank == 0.0 and "WON'T BUDGE" in g.caption, "seized: crank does nothing while its main is live")
+	ok(g.van_request("main", vm) and not g.main_open[vm] and g.snapshot()["steps"][1][1], "van shuts the main (step 2 ticks)")
+	# shut main backs pressure into the next one; the first burst is a free practice
+	t = g.time_left
+	ok(near(g.pressure[vo], Game.PRESS_START), "overflow main starts at normal pressure")
+	adv(10.1)
+	ok(g.vent_bursts == 0 and near(g.time_left, t - 10.1) and "PRACTICE" in g.caption and g.pressure[vo] < 0.6,
+		"overflow main reaches red: first burst is a free practice")
+	# the agent bleeds the overflow main's tap
+	var bi: int = g.door.agent_view["vents"]["serials"].find(vv["bleed"][vo])
+	var bp2: Vector3 = g.world.vent_info[bi]["pos"]
+	g.player.position = Vector3(bp2.x, 0, bp2.z)
+	g.in_e = true
+	var pr0: float = g.pressure[vo]
+	adv(1.0)
+	ok(g.bleeding == vo and g.pressure[vo] < pr0 and "BLEEDING" in g.caption, "agent holds E under the bleed tap: pressure falls")
+	# wrong valve on the shut main: that healthy pipe floods
+	var w1: int = vm * 3 + 1 if vm * 3 + 1 != leak else vm * 3 + 2
+	t = g.time_left
 	var lvl: float = g.water_level
-	g.press_vent(w2)
-	ok(near(g.time_left, t - 10.0) and g.state == S.VENTS and not g.vent_shut, "second wrong vent: -5 s")
-	ok(g.water_level > lvl + Game.WATER_SURGE * 0.9, "wrong vent: water surges higher")
-	g.press_vent(g.vent_correct)
-	ok(near(g.time_left, t - 10.0 + 30.0) and g.vent_shut and g.state == S.ELEVATOR, "burst vent shut: +30 s, on to elevator")
+	g.van_request("select", g.door.serial_of(w1))
+	ok(g.patched == "", "selecting another valve drops the motor link")
+	g.van_request("patch", g.door.serial_of(w1))
+	g.van_request("crank", Game.CRANK_RAD)
+	adv(10.05)
+	var wp: Vector3 = g.world.vent_info[w1 - 1]["pos"]
+	ok(g.vent_bursts == 1 and absf(g.time_left - (t - 10.05 - 5.0)) < 0.06 and g.water_level > lvl + Game.WATER_SURGE * 0.9
+		and Vector2(g.world.pours[1].position.x - wp.x, g.world.pours[1].position.z - wp.z).length() < 0.3,
+		"wrong valve cranked shut: -5 s, water surges, a second pour")
+	ok(g.hud.dialog_lbl.text.ends_with(Bot.VENT_WRONG), "wrong valve partner line")
+	g.in_e = false
+	g.van_request("main", vm)
+	# solo flow: the agent reads the pouring serial (key), the bot works the manifold and tells him the bleed tap
+	t = g.time_left
+	key(KEY_0 + leak)
+	ok(g.door.leak_serial() in g.caption, "solo: number key reads that vent's serial out")
+	adv(2.0)
+	ok(g.sel == g.door.leak_serial() and not g.main_open[vm] and g.door.partner_view["vents"]["bleed"][vo] in g.hud.dialog_lbl.text,
+		"bot selects it, shuts its main, names the bleed tap")
+	adv(10.5)
+	ok(g.vent_shut and g.state == S.ELEVATOR and g.main_open == [true, true, true], "bot cranks the seized valve shut: mains reopen, on to the lift")
 	ok(g.hud.dialog_lbl.text == Bot.VENT_RIGHT, "right vent partner line")
 	adv(6.0)
 	ok(g.world.water.position.y < 0.2 and not g.world.sprinklers[0].visible and not g.world.pours[0].visible, "sprinklers + pouring stop, water drops")
 
 	print("--- 3. elevator + crowbar")
-	ok(g.bot.lift_call() in g.lines_log and DoorData.note_text(g.door.partner_view) in g.bot.lift_call(), "elevator partner line said (with the van's sticky note)")
+	ok(g.bot.lift_call() in g.lines_log, "elevator partner line said")
 	g.press_interact()
 	ok(not g.side_open, "E far from the side door does nothing")
 	adv(10.0)
@@ -150,29 +184,41 @@ func run(boot: Node) -> void:
 	g.player.position = World.POS_SIDE_DOOR + Vector3(0, 0, 1)
 	adv(0.1)
 	key(KEY_E)
-	ok(g.hud.prompt_lbl.text.begins_with("Side door locked") and not g.side_open, "V6: side door locked until the van cracks the lift code")
-	# a wrong code from the van side: host rejects, resets, -5 s on the shared clock
-	var right_code: Array = g.door.code()
-	t = g.time_left
-	ok(g.van_request("digit", (right_code[0] % 9) + 1) and g.van_request("digit", right_code[1]), "van keys digits (accepted as input)")
-	ok(not g.van_request("digit", right_code[2]) and g.code_in.is_empty() and not g.code_ok and near(g.time_left, t - 5.0),
-		"V6: wrong 3-digit code: host rejects it, keypad resets, -5 s")
-	ok(not g.van_request("bogus", 1) and not g.van_request("digit", 42), "host ignores invalid requests")
-	# the code needs BOTH sides: floor sign + breakers (agent, inside) + sticky note (van)
-	ok(g.door.agent_view["lift"].has("floor") and not g.door.partner_view["lift"].has("floor")
-		and g.door.partner_view["lift"].has("note") and not g.door.agent_view["lift"].has("note"), "V6: 2 code digits inside, 1 only on the van")
-	g.player.position = World.POS_FLOOR_SIGN
-	adv(0.1)
-	ok(g.hud.prompt_lbl.text == "E — Read the floor sign", "floor sign prompt")
-	g.press_interact()
-	ok(str(g.door.agent_view["lift"]["floor"]) in g.caption, "agent reads the floor sign")
+	ok(g.hud.prompt_lbl.text.begins_with("Side door locked") and not g.side_open, "side door locked until LIFT power is on")
+	var lv: Dictionary = g.door.partner_view["lift"]
+	ok(lv["bus"].size() == 8 and lv["jumpers"].size() == 2 and not lv.has("lamps")
+		and g.door.agent_view["lift"]["lamps"].size() == 8 and not g.door.agent_view["lift"].has("bus"),
+		"lamps only inside; bus wiring + jumpers only on the van")
+	ok(not g.flip_breaker(1), "can't flip breakers away from the panel")
+	ok(not g.van_request("bogus", 1) and not g.van_request("digit", 4), "host ignores invalid requests")
 	g.player.position = World.POS_BREAKERS
+	t = g.time_left
+	adv(1.0)
+	ok(g.drill == "breaker" and near(g.time_left, t) and g.hud.prompt_lbl.text.begins_with("0 — flip the TEST breaker")
+		and g.hud.steps_lbl.text.begins_with("✓ Practice"), "first run: TEST breaker practice, clock stopped")
+	ok(not g.flip_breaker(1) and g.flips == 0, "real breakers wait for the practice")
+	key(KEY_0)
+	ok(g.drill == "" and Game.practiced.has("drill_breaker") and "CLOCK RUNNING" in g.caption, "agent flips TEST (0): practice done, clock runs")
 	adv(0.1)
-	ok(g.hud.prompt_lbl.text == "E — Read the breaker panel", "breaker panel prompt")
-	g.press_interact()
-	ok(g.caption.begins_with("[BREAKERS]") and g.caption.count("ON") + g.caption.count("off") == 12, "agent reads all 12 breakers")
-	adv(2.5)
-	ok(g.code_ok and g.wrong_codes == 1 and g.hud.dialog_lbl.text == Bot.CODE_IN, "solo bot keys the right code through van requests -> accepted")
+	ok(g.hud.prompt_lbl.text.begins_with("1–8 — flip a breaker"), "breaker panel prompt")
+	ok(g.hud.dialog_lbl.text.begins_with("Got your lamps"), "solo bot plans the flips from the lamps + its wiring")
+	# trips: LIFT and PUMP both over half ON. First trip is a free practice, then -5 s; both reset the panel
+	var dealt: Array = g.door.agent_view["lift"]["lamps"].duplicate()
+	var free: int = lv["jumpers"][0][1]     # a jumper target: flipping it moves only itself
+	for rep in 2:
+		var all_on: Array = []
+		for i in 8:
+			all_on.append(i != free)
+		g.door.agent_view["lift"]["lamps"] = all_on
+		t = g.time_left
+		g.flip_breaker(free + 1)
+	ok(g.trips == 1 and near(g.time_left, t - 5.0) and g.door.agent_view["lift"]["lamps"] == dealt and "MASTER TRIPS" in g.caption,
+		"master trip: panel resets to the dealt lamps, -5 s (first one was practice)")
+	ok(g.snapshot()["meters"]["L"][1] == lv["bus"].count("L") and not g.snapshot().has("lamps"), "van gets bus meters, never the lamps")
+	for i in Bot.plan(g.door.partner_view, g.door.agent_view["lift"]["lamps"]):
+		key(KEY_1 + i)
+	ok(g.code_ok and g.hud.dialog_lbl.text == Bot.CODE_IN and g.trips == 1, "agent flips the bot's plan: LIFT on, PUMP off, no trip -> unlocked")
+	adv(2.5)     # walking over to the side door while the bot brings the brake up
 	g.player.position = World.POS_SIDE_DOOR + Vector3(0, 0, 1)
 	adv(0.1)
 	ok(g.hud.prompt_lbl.text == "E — Open side door", "side door prompt")
@@ -303,121 +349,109 @@ func run(boot: Node) -> void:
 	g.press_interact()
 	ok(g.state == S.DOOR and g.hud.door_panel.visible, "E touches the door: plate close-up opens")
 	var plates: Array = g.door.agent_view["plates"]
-	var seq: Array = g.door.partner_view["sequence"]
 	var uniq := {}
 	var bad := false
 	for id in plates:
 		uniq[id] = true
-		if "sun" in id or "cog" in id or not DoorData.SYMBOLS.has(id):
+		if not DoorData.SYMBOLS.has(id):
 			bad = true
-	ok(plates.size() == 16 and uniq.size() == 16 and not bad, "all 16 symbols on the door (4 x 4), no sun, no cogs")
-	var su := {}
-	for id in seq:
-		su[id] = true
-	ok(seq.size() == 6 and su.size() == 6, "6-step sequence of distinct symbols")
-	var seqs := {}
-	for k in 20:
+	ok(plates.size() == 20 and uniq.size() == 20 and not bad, "20 of the 40 symbols dealt to the door")
+	var rounds: Array = g.door.agent_view["rounds"]
+	var targets: Array = g.door.partner_view["targets"]
+	var deal_ok: bool = rounds.size() == 4 and targets.size() == 4
+	for r in rounds.size():
+		var seen := {}
+		for i in 4:
+			var d: Array = rounds[r]["dials"][i]
+			deal_ok = deal_ok and d.size() == 5 and d.has(targets[r][i]) and rounds[r]["start"][i] != d.find(targets[r][i])
+			for id in d:
+				seen[id] = true
+		deal_ok = deal_ok and seen.size() == 20
+	ok(deal_ok, "4 rounds: the 20 symbols split 4 dials x 5, one target per dial, no dial starts on target")
+	var mix_ok := true
+	var uneven := false
+	for k in 200:
 		var dd = DoorData.new()
 		var r := RandomNumberGenerator.new()
 		r.seed = k
 		dd.deal(r)
-		seqs[str(dd.partner_view["sequence"])] = true
-	ok(seqs.size() >= 15, "sequence is randomised per run (%d different in 20 deals)" % seqs.size())
-	var call_ok := true
-	for id: String in ["g_dot_fork_claw_up", "g_slit_tee_flat_down"]:
-		var decoy: String = DoorData.SYMBOLS[id]["decoy"]
-		var fa: PackedStringArray = id.split("_")
-		var fb: PackedStringArray = decoy.split("_")
-		var nd := 0
-		for fi in fa.size():
-			if fa[fi] != fb[fi]:
-				nd += 1
-		if nd != 1 or DoorData.call_text(id) != "%s — not %s" % [DoorData.SYMBOLS[id]["name"], DoorData.SYMBOLS[decoy]["name"]]:
-			call_ok = false
-	ok(call_ok, "call-outs warn about each symbol's lookalike (one feature away)")
-	var fam := {"dot": 0, "slit": 0}
-	var seen := {}
-	for id in plates:
-		if id.begins_with("g_") and DoorData.SYMBOLS.has(id):
-			seen[id] = true
-			fam[id.get_slice("_", 1)] += 1
-	ok(seen.size() == 16 and fam["dot"] == 8 and fam["slit"] == 8, "V6: one glyph, 16 one-feature lookalikes: two families of 8 (dot core, slit core)")
-	var rots: Array = g.door.agent_view["rot"]
-	var rot_ok: bool = rots.size() == 16 and g.hud.door_panel.plate_btns[3].get_child(0).rot == rots[3]
-	var rot_spread := 0
-	for rv in rots:
-		if rv > 0.3 and rv < TAU - 0.3:
-			rot_spread += 1
-	ok(rot_ok and rot_spread >= 8, "V6: each plate sits at a random angle on the agent's door")
-	ok(not g.door.agent_view.has("sequence") and not g.door.partner_view.has("plates")
+		var fam := {}
+		for f: String in DoorData.FAMILIES:
+			fam[f] = 0
+		for id: String in dd.agent_view["plates"]:
+			fam[id.get_slice("_", 0)] += 1
+		for f: String in DoorData.FAMILIES:
+			uneven = uneven or fam[f] != 4
+			if fam[f] < 2 or fam[f] > 6:
+				mix_ok = false
+		if fam["grey"] < 4 or fam["alien"] < 4:
+			mix_ok = false
+	ok(mix_ok and uneven, "200 deals: each animal 2-6, grey + alien always >= 4, not always 4 each")
+	ok(not g.door.agent_view.has("targets") and not g.door.partner_view.has("rounds")
 		and not g.door.agent_view.has("piece_key") and not g.door.partner_view.has("tray")
-		and not g.door.partner_view["vents"].has("serials") and not g.door.agent_view["vents"].has("rows")
-		and not g.door.partner_view["lift"].has("breakers") and not g.door.agent_view["lift"].has("order")
+		and not g.door.partner_view["vents"].has("serials")
+		and not g.door.partner_view["lift"].has("breakers") and not g.door.agent_view["lift"].has("bus") and not g.door.partner_view["lift"].has("lamps")
 		and not g.door.partner_view.has("holes") and not g.door.partner_view.has("rot"), "agent/partner data kept split (all beats)")
+	ok(g.world.dials.size() == 4 and g.world.sync_lights.size() == 4 and g.world.lever != null, "3D gate: 4 dials, 4 sync lights, a lever")
 	adv(0.1)
 	var first: String = g.hud.dialog_lbl.text
-	ok(first == g.bot.door_call(0) and DoorData.call_text(seq[0]) in first and DoorData.call_text(seq[3]) in first
-		and first.ends_with("Go, go, before it loops!"), "partner calls the first four symbols")
-	var wrong_id: String = DoorData.SYMBOLS[seq[0]]["decoy"]
-	if wrong_id == "" or wrong_id == seq[0]:
-		wrong_id = plates[0] if plates[0] != seq[0] else plates[1]
+	ok(first == g.bot.door_call(0) and String(DoorData.SYMBOLS[targets[0][0]]["name"]) in first and String(DoorData.SYMBOLS[targets[0][3]]["name"]) in first
+		and first.ends_with("Lever!"), "partner calls all 4 dial targets, then the lever")
+	# hands on the 3D lock: Tab hides the close-up, clicks go through the camera onto the dials / lever
+	key(KEY_TAB)
+	ok(not g.hud.door_panel.visible, "Tab hides the close-up: hands on the 3D lock")
+	g.player.rotation.y = -PI / 2
+	g.cam.rotation.x = 0.0
+	var d0: int = g.dial_pos[0]
+	var d2: int = g.dial_pos[2]
+	click(MOUSE_BUTTON_LEFT, g.world.dials[2].global_position)
+	click(MOUSE_BUTTON_LEFT, g.world.dials[0].global_position)
+	ok(g.dial_pos[0] == posmod(d0 + 1, 5) and g.dial_pos[2] == posmod(d2 + 1, 5) and g.door_step == 0,
+		"clicking a 3D dial turns that dial one wedge; nothing judged yet")
+	click(MOUSE_BUTTON_RIGHT, g.world.dials[0].global_position)
+	click(MOUSE_BUTTON_RIGHT, g.world.dials[2].global_position)
+	ok(g.dial_pos[0] == d0 and g.dial_pos[2] == d2, "right-click turns it back")
 	t = g.time_left
-	g.press_plate(plate_of(wrong_id))
-	ok(near(g.time_left, t - 10.0) and g.door_step == 0, "wrong symbol on step 1: -10 s, still step 1")
-	ok(g.hud.dialog_lbl.text == Bot.DOOR_WRONG, "wrong-symbol partner line")
-	g.press_plate(plate_of(seq[0]))
-	g.hud.door_panel.plate_btns[plate_of(seq[1])].pressed.emit()   # through the real button
-	ok(g.door_step == 2, "two right symbols -> step 3")
+	click(MOUSE_BUTTON_LEFT, g.world.lever.to_global(Vector3(-0.2, 0.12, 0)))   # every dial starts off target
+	ok(near(g.time_left, t - 10.0) and g.door_step == 0, "lever with dials off: -10 s, same round")
+	ok(g.hud.dialog_lbl.text == Bot.DOOR_WRONG, "wrong-pull partner line")
+	g.solve_dials()
+	key(KEY_TAB)
+	ok(g.hud.door_panel.visible, "Tab brings the close-up back")
+	g.hud.door_panel.lever.pressed.emit()   # through the real lever button
+	ok(g.door_step == 1 and not g.door_open, "all 4 dials on target + lever = sync 1")
+	ok(g.dial_pos == rounds[1]["start"], "after a sync the dials reshuffle to round 2")
 	adv(0.1)
-	ok(DoorData.call_text(seq[2]) in g.hud.dialog_lbl.text and not (DoorData.call_text(seq[0]) in g.hud.dialog_lbl.text),
-		"call-out advances: on step 3 partner names symbol 3, not symbol 1")
+	ok(String(DoorData.SYMBOLS[targets[1][0]]["name"]) in g.hud.dialog_lbl.text, "partner calls round 2's targets")
 	t = g.time_left
-	var not_seq: String = ""
-	for id in plates:
-		if not (id in seq):
-			not_seq = id
-	g.press_plate(plate_of(not_seq))
-	ok(g.door_step == 0 and near(g.time_left, t - 10.0), "V6: wrong symbol on step 3 restarts the sequence from symbol 1, -10 s")
-	g.press_plate(plate_of(seq[0]))
-	g.press_plate(plate_of(seq[1]))
-	var loops: int = g.door_loops
-	adv(Game.LOOP_PERIOD + 0.5)
-	ok(g.door_loops == loops + 1 and g.door_step == 2, "call-out loops; progress kept")
-	ok(DoorData.call_text(seq[2]) in g.hud.dialog_lbl.text and not (DoorData.call_text(seq[0]) in g.hud.dialog_lbl.text),
-		"after a loop the partner still calls the step you are on (playtest bug 1)")
-	t = g.time_left
-	for i in range(2, 6):
-		ok(not g.door_open, "door still shut before step %d" % (i + 1))
-		if i == 5:
-			adv(3.5)
-			ok(g.hud.dialog_lbl.text.begins_with("LAST ONE") and DoorData.call_text(seq[5]) in g.hud.dialog_lbl.text
-				and not (DoorData.call_text(seq[0]) in g.hud.dialog_lbl.text), "step 6: partner calls the 6th symbol, not the 1st")
-			t = g.time_left
-		g.press_plate(plate_of(seq[i]))
-	ok(g.door_open and near(g.time_left, t + 30.0), "6 symbols in order: door opens, +30 s")
+	for r in range(1, 4):
+		ok(not g.door_open, "door still shut before sync %d" % (r + 1))
+		g.solve_dials()
+		g.pull_sync()
+	ok(g.door_open and near(g.time_left, t + 30.0), "4 syncs: door opens, +30 s")
 	adv(2.0)
 	ok(g.state == S.MOSAIC and g.hud.door_panel.mosaic_root.visible, "white light, mosaic shown")
 
 	print("--- 5. mosaic (co-op: agent has the frame, partner has the key) + white out")
 	var tray: Array = g.door.agent_view["tray"]
 	var key: Dictionary = g.door.partner_view["piece_key"]
-	var glyph_only := true
+	var sym_only := true
 	for gl in tray:
-		if not DoorData.GLYPHS.has(gl):
-			glyph_only = false
-	ok(tray.size() == 6 and glyph_only and key.size() == 6, "agent sees 6 face-down pieces (glyphs only); partner holds the glyph key")
+		if not (gl in plates):
+			sym_only = false
+	ok(tray.size() == 10 and sym_only and key.size() == 10, "agent sees 10 pieces, each a door symbol; partner holds the key")
 	var holes: Array = g.door.agent_view["holes"]
 	var hk := true
 	for gl in key:
 		if not (key[gl] in holes):
 			hk = false
-	ok(holes.size() == 6 and hk and g.hud.door_panel.slot_btns.size() == 12 and g.door.agent_view["picture"] == g.door.partner_view["picture"],
-		"V6: 4 x 3 frame, 6 random holes = exactly the key's slots")
+	ok(holes.size() == 10 and hk and g.hud.door_panel.slot_btns.size() == 12 and g.door.agent_view["picture"] == g.door.partner_view["picture"],
+		"4 x 3 frame, 10 random holes = exactly the key's slots")
 	var empty_ok := true
 	for sl in 12:
 		if g.hud.door_panel.slot_btns[sl].get_child(0).hole != (sl in holes):
 			empty_ok = false
-	ok(empty_ok, "V6: agent's frame shows the picture around 6 EMPTY sockets (no outline of the missing parts)")
+	ok(empty_ok, "V6: agent's frame shows the picture around 10 EMPTY sockets (no outline of the missing parts)")
 	var pics := {}
 	var hole_sets := {}
 	for k in 40:
@@ -430,7 +464,7 @@ func run(boot: Node) -> void:
 	ok(pics.size() == 8 and hole_sets.size() >= 30, "V6: 8 different mosaic pictures, holes random (%d hole layouts in 40 deals)" % hole_sets.size())
 	g.hud.door_panel.piece_btns[0].pressed.emit()                 # pick up A = read its glyph out
 	var said: String = g.hud.dialog_lbl.text
-	ok(DoorData.slot_text(key[tray[0]]) in said and DoorData.GLYPHS[tray[0]] in g.caption,
+	ok(DoorData.slot_text(key[tray[0]]) in said and String(DoorData.SYMBOLS[tray[0]]["name"]) in g.caption,
 		"agent describes the glyph; the operator names the hole from his key")
 	var wrong_slot: int = holes.filter(func(h): return h != key[tray[0]])[0]
 	t = g.time_left
@@ -439,11 +473,11 @@ func run(boot: Node) -> void:
 	g.hud.door_panel.piece_btns[0].pressed.emit()                 # through the real buttons
 	g.hud.door_panel.slot_btns[key[tray[0]]].pressed.emit()
 	ok(g.mosaic_placed == 1 and g.hud.dialog_lbl.text.begins_with("Yes"), "right slot: partner confirms, piece locks")
-	for pc in range(1, 6):
+	for pc in range(1, 10):
 		ok(g.state == S.MOSAIC, "mosaic not complete with %d pieces" % pc)
 		g.ask_piece(pc)
 		g.place_mosaic(pc, key[tray[pc]])
-	ok(g.mosaic_placed == 6 and g.state == S.WHITEOUT, "6 pieces placed -> white out")
+	ok(g.mosaic_placed == 10 and g.state == S.WHITEOUT, "10 pieces placed -> white out")
 	t = g.time_left
 	adv(2.0)
 	ok(g.hud.white.color.a >= 1.0 and g.hud.center_lbl.text == "", "screen fully white, silent beat (no text yet)")

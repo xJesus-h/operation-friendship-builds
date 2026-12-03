@@ -65,6 +65,10 @@ sw = t(3.5); save("whiteout", sum(np.sin(2 * np.pi * f0 * sw) for f0 in (220, 27
 bg = np.zeros(int(SR * 1.6))
 for k, st in enumerate([0.0, 0.32, 0.6, 1.05]):
 	i0 = int(st * SR); n = lp(noise(0.25), 220) * env(int(SR * 0.25), 0.002, 0.05); bg[i0:i0 + len(n)] += n
+grng = np.random.default_rng(31)   # own rng so the other sounds stay byte-identical
+bg = np.concatenate([bg, np.zeros(int(SR * 1.4))])
+for st in (1.8, 2.05, 2.6):   # three muffled gunshots behind the wall, after the fists
+	i0 = int(st * SR); n = lp(grng.uniform(-1, 1, int(SR * 0.3)), 600) * env(int(SR * 0.3), 0.0005, 0.04) * 1.6; bg[i0:i0 + len(n)] += n
 save("banging", bg)
 save("ui_click", hp(noise(0.02), 3000) * env(int(SR * 0.02), 0.0003, 0.003), 0.35)
 print("ok")

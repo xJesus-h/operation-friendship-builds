@@ -40,9 +40,6 @@ func request(kind: String, arg = null) -> void:
 	if send.is_valid():
 		send.call(kind, arg)
 
-func digit(d: int) -> void:
-	request("digit", d)
-
 func hold(on: bool) -> void:
 	if on == holding:
 		return
@@ -52,10 +49,24 @@ func hold(on: bool) -> void:
 func ping() -> void:
 	request("ping")
 
-## Solo VAN only (the scripted agent can't hear you): these clicks are your voice.
-func call_vent(serial: String) -> void:
-	request("call", {"kind": "vent", "value": serial})
+## VENTS: pick the valve the agent read out, toggle a main, drag the crank wheel. The host judges it all.
+func select(serial: String) -> void:
+	request("select", serial)
 
+func main(m: int) -> void:
+	request("main", m)
+
+func crank(rad: float) -> void:
+	request("crank", rad)
+
+## Remote valve motor: the van's trace line reached the selected valve's motor (or a sweep cut it).
+func patch(serial: String) -> void:
+	request("patch", serial)
+
+func patch_cut() -> void:
+	request("patch_cut")
+
+## Solo VAN only (the scripted agent can't hear you): these clicks are your voice.
 func call_plate(id: String) -> void:
 	request("call", {"kind": "plate", "value": id})
 
@@ -65,19 +76,23 @@ func call_slot(slot: int) -> void:
 func objective() -> String:
 	match st():
 		"INTRO", "CUTSCENE", "PIPE":
-			return "AGENT IS PINNED — get ready: VENTS telemetry"
+			return "He's pinned. Get ready for the vents"
 		"VENTS":
-			return "FIND THE BURST LINE (VENTS) — the agent reads you the serials on his vents"
+			if snap.get("drill", "") == "valve":
+				return "Practice, clock paused: pick TEST, trace the line, turn the wheel"
+			return "VENTS: he reads you the pouring pipe's code. Shut it off from the van"
 		"ELEVATOR":
+			if snap.get("drill", "") == "breaker":
+				return "Practice, clock paused: he flips the TEST breaker"
 			if not snap.get("code_ok", false):
-				return "CRACK THE LIFT CODE (HACK) — sticky note + the agent's floor sign + breakers"
-			return "HOLD THE LIFT BRAKE IN THE GREEN (HACK) while the agent crawls to the crowbar"
+				return "HACK: he reads you the lights, you tell him which breakers to flip"
+			return "HACK: keep the lift brake in the green while he gets the crowbar"
 		"DOOR_WALK":
-			return "AGENT HEADING FOR THE DOOR — open the DOOR screen"
+			return "He's heading for the door. Open DOOR"
 		"DOOR":
-			return "CALL THE 6-SYMBOL ORDER (DOOR) — his plates are twisted round"
+			return "DOOR: tell him the symbol for each of his 4 dials"
 		"MOSAIC":
-			return "MOSAIC — he describes a glyph, you tell him which hole (MOSAIC)"
+			return "MOSAIC: he describes a symbol, you tell him which hole"
 		"WHITEOUT", "COMPLETE":
 			return "COMPLETE"
 		"FAILED":
