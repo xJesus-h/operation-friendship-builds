@@ -51,16 +51,13 @@ func hold_move(mv: Vector2, sec: float) -> void:
 	adv(sec)
 	g.in_move = Vector2.ZERO
 
-func plate_of(id: String) -> int:
-	return g.door.agent_view["plates"].find(id)
-
 func run(boot: Node) -> void:
 	g = boot.game
 	print("--- 1. skeleton")
 	ok(g.state == S.INTRO and g.time_text() == "5:00", "starts in cold open, timer 5:00")
 	ok(g.world.vents.size() == 9 and g.world.pipe != null and g.world.elev_doors.size() == 2
-		and g.world.side_door != null and g.world.living_door != null and g.world.plates.size() == 20,
-		"world has pipe, 9 vents, elevator, side door, living door with 20 plates")
+		and g.world.side_door != null and g.world.living_door != null and g.world.dials.size() == 4,
+		"world has pipe, 9 vents, elevator, side door, living door with 4 dials")
 	ok(g.hud.tag_lbl.text == "CCTV — VAN" and g.hud.dialog_lbl.text == Bot.WAKE, "HUD partner tag + wake line")
 	ok(g.hands.hands.size() == 2, "two hands on the camera")
 	adv(1.0)
@@ -303,32 +300,25 @@ func run(boot: Node) -> void:
 	g.press_interact()
 	ok(g.state == S.DOOR and g.hud.door_panel.visible, "E touches the door: plate close-up opens")
 	var plates: Array = g.door.agent_view["plates"]
-	var seq: Array = g.door.partner_view["sequence"]
 	var uniq := {}
 	var bad := false
 	for id in plates:
 		uniq[id] = true
-		if "sun" in id or "cog" in id or not DoorData.SYMBOLS.has(id):
+		if not DoorData.SYMBOLS.has(id):
 			bad = true
-	ok(plates.size() == 20 and uniq.size() == 20 and not bad, "20 of the 40 symbols on the door (5 x 4), no sun, no cogs")
-	var su := {}
-	for id in seq:
-		su[id] = true
-	ok(seq.size() == 6 and su.size() == 6, "6-step sequence of distinct symbols")
-	var seqs := {}
-	for k in 20:
-		var dd = DoorData.new()
-		var r := RandomNumberGenerator.new()
-		r.seed = k
-		dd.deal(r)
-		seqs[str(dd.partner_view["sequence"])] = true
-	ok(seqs.size() >= 15, "sequence is randomised per run (%d different in 20 deals)" % seqs.size())
-	var call_ok := true
-	for id: String in seq:
-		var decoy: String = DoorData.SYMBOLS[id]["decoy"]
-		if decoy == id or not plates.has(decoy) or DoorData.call_text(id) != "%s — not %s" % [DoorData.SYMBOLS[id]["name"], DoorData.SYMBOLS[decoy]["name"]]:
-			call_ok = false
-	ok(call_ok, "every called symbol warns about its lookalike, and the lookalike is on the wall")
+	ok(plates.size() == 20 and uniq.size() == 20 and not bad, "20 of the 40 symbols dealt to the door")
+	var rounds: Array = g.door.agent_view["rounds"]
+	var targets: Array = g.door.partner_view["targets"]
+	var deal_ok: bool = rounds.size() == 4 and targets.size() == 4
+	for r in rounds.size():
+		var seen := {}
+		for i in 4:
+			var d: Array = rounds[r]["dials"][i]
+			deal_ok = deal_ok and d.size() == 5 and d.has(targets[r][i]) and rounds[r]["start"][i] != d.find(targets[r][i])
+			for id in d:
+				seen[id] = true
+		deal_ok = deal_ok and seen.size() == 20
+	ok(deal_ok, "4 rounds: the 20 symbols split 4 dials x 5, one target per dial, no dial starts on target")
 	var mix_ok := true
 	var uneven := false
 	for k in 200:
@@ -336,97 +326,71 @@ func run(boot: Node) -> void:
 		var r := RandomNumberGenerator.new()
 		r.seed = k
 		dd.deal(r)
-		var pl: Array = dd.agent_view["plates"]
 		var fam := {}
 		for f: String in DoorData.FAMILIES:
 			fam[f] = 0
-		var u := {}
-		for id: String in pl:
-			u[id] = true
+		for id: String in dd.agent_view["plates"]:
 			fam[id.get_slice("_", 0)] += 1
 		for f: String in DoorData.FAMILIES:
 			uneven = uneven or fam[f] != 4
 			if fam[f] < 2 or fam[f] > 6:
 				mix_ok = false
-		if u.size() != 20 or fam["grey"] < 4 or fam["alien"] < 4:
+		if fam["grey"] < 4 or fam["alien"] < 4:
 			mix_ok = false
-	ok(mix_ok and uneven, "200 deals: 20 distinct plates, each animal 2-6, grey + alien always >= 4, not always 4 each")
-	var rots: Array = g.door.agent_view["rot"]
-	var rot_ok: bool = rots.size() == 20 and g.hud.door_panel.plate_btns[3].get_child(0).rot == rots[3]
-	var rot_spread := 0
-	for rv in rots:
-		if rv > 0.3 and rv < TAU - 0.3:
-			rot_spread += 1
-	ok(rot_ok and rot_spread >= 8, "V6: each plate sits at a random angle on the agent's door")
-	ok(not g.door.agent_view.has("sequence") and not g.door.partner_view.has("plates")
+	ok(mix_ok and uneven, "200 deals: each animal 2-6, grey + alien always >= 4, not always 4 each")
+	ok(not g.door.agent_view.has("targets") and not g.door.partner_view.has("rounds")
 		and not g.door.agent_view.has("piece_key") and not g.door.partner_view.has("tray")
 		and not g.door.partner_view["vents"].has("serials") and not g.door.agent_view["vents"].has("rows")
 		and not g.door.partner_view["lift"].has("breakers") and not g.door.agent_view["lift"].has("order")
-		and not g.door.partner_view.has("holes") and not g.door.partner_view.has("rot"), "agent/partner data kept split (all beats)")
+		and not g.door.partner_view.has("holes"), "agent/partner data kept split (all beats)")
+	ok(g.world.dials.size() == 4 and g.world.sync_lights.size() == 4 and g.world.lever != null, "3D gate: 4 dials, 4 sync lights, a lever")
 	adv(0.1)
 	var first: String = g.hud.dialog_lbl.text
-	ok(first == g.bot.door_call(0) and DoorData.call_text(seq[0]) in first and DoorData.call_text(seq[3]) in first
-		and first.ends_with("Go, go, before it loops!"), "partner calls the first four symbols")
-	var wrong_id: String = DoorData.SYMBOLS[seq[0]]["decoy"]
-	if wrong_id == "" or wrong_id == seq[0]:
-		wrong_id = plates[0] if plates[0] != seq[0] else plates[1]
+	ok(first == g.bot.door_call(0) and String(DoorData.SYMBOLS[targets[0][0]]["name"]) in first and String(DoorData.SYMBOLS[targets[0][3]]["name"]) in first
+		and first.ends_with("Then pull the lever."), "partner calls all 4 dial targets, then the lever")
+	var d0: int = g.dial_pos[0]
+	g.turn_dial(0, 1)
+	ok(g.dial_pos[0] == posmod(d0 + 1, 5) and g.door_step == 0, "turning a dial moves one wedge; nothing judged yet")
+	g.turn_dial(0, -1)
 	t = g.time_left
-	g.press_plate(plate_of(wrong_id))
-	ok(near(g.time_left, t - 10.0) and g.door_step == 0, "wrong symbol on step 1: -10 s, still step 1")
-	ok(g.hud.dialog_lbl.text == Bot.DOOR_WRONG, "wrong-symbol partner line")
-	g.press_plate(plate_of(seq[0]))
-	g.hud.door_panel.plate_btns[plate_of(seq[1])].pressed.emit()   # through the real button
-	ok(g.door_step == 2, "two right symbols -> step 3")
+	g.pull_sync()   # every dial starts off target
+	ok(near(g.time_left, t - 10.0) and g.door_step == 0, "lever with dials off: -10 s, same round")
+	ok(g.hud.dialog_lbl.text == Bot.DOOR_WRONG, "wrong-pull partner line")
+	g.solve_dials()
+	g.hud.door_panel.lever.pressed.emit()   # through the real lever button
+	ok(g.door_step == 1 and not g.door_open, "all 4 dials on target + lever = sync 1")
+	ok(g.dial_pos == rounds[1]["start"], "after a sync the dials reshuffle to round 2")
 	adv(0.1)
-	ok(DoorData.call_text(seq[2]) in g.hud.dialog_lbl.text and not (DoorData.call_text(seq[0]) in g.hud.dialog_lbl.text),
-		"call-out advances: on step 3 partner names symbol 3, not symbol 1")
+	ok(String(DoorData.SYMBOLS[targets[1][0]]["name"]) in g.hud.dialog_lbl.text, "partner calls round 2's targets")
 	t = g.time_left
-	var not_seq: String = ""
-	for id in plates:
-		if not (id in seq):
-			not_seq = id
-	g.press_plate(plate_of(not_seq))
-	ok(g.door_step == 0 and near(g.time_left, t - 10.0), "V6: wrong symbol on step 3 restarts the sequence from symbol 1, -10 s")
-	g.press_plate(plate_of(seq[0]))
-	g.press_plate(plate_of(seq[1]))
-	var loops: int = g.door_loops
-	adv(Game.LOOP_PERIOD + 0.5)
-	ok(g.door_loops == loops + 1 and g.door_step == 2, "call-out loops; progress kept")
-	ok(DoorData.call_text(seq[2]) in g.hud.dialog_lbl.text and not (DoorData.call_text(seq[0]) in g.hud.dialog_lbl.text),
-		"after a loop the partner still calls the step you are on (playtest bug 1)")
-	t = g.time_left
-	for i in range(2, 6):
-		ok(not g.door_open, "door still shut before step %d" % (i + 1))
-		if i == 5:
-			adv(3.5)
-			ok(g.hud.dialog_lbl.text.begins_with("LAST ONE") and DoorData.call_text(seq[5]) in g.hud.dialog_lbl.text
-				and not (DoorData.call_text(seq[0]) in g.hud.dialog_lbl.text), "step 6: partner calls the 6th symbol, not the 1st")
-			t = g.time_left
-		g.press_plate(plate_of(seq[i]))
-	ok(g.door_open and near(g.time_left, t + 30.0), "6 symbols in order: door opens, +30 s")
+	for r in range(1, 4):
+		ok(not g.door_open, "door still shut before sync %d" % (r + 1))
+		g.solve_dials()
+		g.pull_sync()
+	ok(g.door_open and near(g.time_left, t + 30.0), "4 syncs: door opens, +30 s")
 	adv(2.0)
 	ok(g.state == S.MOSAIC and g.hud.door_panel.mosaic_root.visible, "white light, mosaic shown")
 
 	print("--- 5. mosaic (co-op: agent has the frame, partner has the key) + white out")
 	var tray: Array = g.door.agent_view["tray"]
 	var key: Dictionary = g.door.partner_view["piece_key"]
-	var glyph_only := true
+	var sym_only := true
 	for gl in tray:
-		if not DoorData.GLYPHS.has(gl):
-			glyph_only = false
-	ok(tray.size() == 6 and glyph_only and key.size() == 6, "agent sees 6 face-down pieces (glyphs only); partner holds the glyph key")
+		if not (gl in plates):
+			sym_only = false
+	ok(tray.size() == 10 and sym_only and key.size() == 10, "agent sees 10 pieces, each a door symbol; partner holds the key")
 	var holes: Array = g.door.agent_view["holes"]
 	var hk := true
 	for gl in key:
 		if not (key[gl] in holes):
 			hk = false
-	ok(holes.size() == 6 and hk and g.hud.door_panel.slot_btns.size() == 12 and g.door.agent_view["picture"] == g.door.partner_view["picture"],
-		"V6: 4 x 3 frame, 6 random holes = exactly the key's slots")
+	ok(holes.size() == 10 and hk and g.hud.door_panel.slot_btns.size() == 12 and g.door.agent_view["picture"] == g.door.partner_view["picture"],
+		"4 x 3 frame, 10 random holes = exactly the key's slots")
 	var empty_ok := true
 	for sl in 12:
 		if g.hud.door_panel.slot_btns[sl].get_child(0).hole != (sl in holes):
 			empty_ok = false
-	ok(empty_ok, "V6: agent's frame shows the picture around 6 EMPTY sockets (no outline of the missing parts)")
+	ok(empty_ok, "V6: agent's frame shows the picture around 10 EMPTY sockets (no outline of the missing parts)")
 	var pics := {}
 	var hole_sets := {}
 	for k in 40:
@@ -439,7 +403,7 @@ func run(boot: Node) -> void:
 	ok(pics.size() == 8 and hole_sets.size() >= 30, "V6: 8 different mosaic pictures, holes random (%d hole layouts in 40 deals)" % hole_sets.size())
 	g.hud.door_panel.piece_btns[0].pressed.emit()                 # pick up A = read its glyph out
 	var said: String = g.hud.dialog_lbl.text
-	ok(DoorData.slot_text(key[tray[0]]) in said and DoorData.GLYPHS[tray[0]] in g.caption,
+	ok(DoorData.slot_text(key[tray[0]]) in said and String(DoorData.SYMBOLS[tray[0]]["name"]) in g.caption,
 		"agent describes the glyph; the operator names the hole from his key")
 	var wrong_slot: int = holes.filter(func(h): return h != key[tray[0]])[0]
 	t = g.time_left
@@ -448,11 +412,11 @@ func run(boot: Node) -> void:
 	g.hud.door_panel.piece_btns[0].pressed.emit()                 # through the real buttons
 	g.hud.door_panel.slot_btns[key[tray[0]]].pressed.emit()
 	ok(g.mosaic_placed == 1 and g.hud.dialog_lbl.text.begins_with("Yes"), "right slot: partner confirms, piece locks")
-	for pc in range(1, 6):
+	for pc in range(1, 10):
 		ok(g.state == S.MOSAIC, "mosaic not complete with %d pieces" % pc)
 		g.ask_piece(pc)
 		g.place_mosaic(pc, key[tray[pc]])
-	ok(g.mosaic_placed == 6 and g.state == S.WHITEOUT, "6 pieces placed -> white out")
+	ok(g.mosaic_placed == 10 and g.state == S.WHITEOUT, "10 pieces placed -> white out")
 	t = g.time_left
 	adv(2.0)
 	ok(g.hud.white.color.a >= 1.0 and g.hud.center_lbl.text == "", "screen fully white, silent beat (no text yet)")

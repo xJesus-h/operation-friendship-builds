@@ -36,7 +36,7 @@ func _draw() -> void:
 			draw_set_transform(Vector2.ZERO)
 		if key_glyph != "":
 			draw_circle(size / 2.0, size.x * 0.3, Color(1, 1, 1, 0.3 if done else 0.9))
-			draw_glyph(self, key_glyph, size / 2.0, size.x * 0.2)
+			draw_symbol(self, key_glyph, size / 2.0, size.x * 0.22)
 			draw_rect(Rect2(Vector2(2, 2), size - Vector2(4, 4)), Color(0.35, 0.9, 0.4) if done else Color(1, 0.55, 0.15), false, 3.0)
 	elif sym_id != "":
 		draw_set_transform(size / 2.0, rot)

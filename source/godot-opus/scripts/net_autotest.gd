@@ -107,7 +107,7 @@ func run(_boot: Node) -> void:
 	ok(not v.view.has("plates") and not v.view.has("tray") and not v.view.has("holes") and not v.view["vents"].has("serials")
 		and not v.view["lift"].has("floor") and not v.view["lift"].has("breakers") and not got["snap"].has("plates"),
 		"no agent_view data crossed the wire")
-	ok(ui.vent_rows.size() == 12 and ui.door_syms.size() == 6 and ui.cells.size() == 12, "van UI built from the received data")
+	ok(ui.vent_rows.size() == 12 and ui.door_syms.size() == 4 and ui.cells.size() == 12, "van UI built from the received data")
 	# live CCTV: real cameras in the host's world -> JPEG frames over ENet channel 2 -> van screen
 	var cc := preload("res://scripts/cctv.gd").new()
 	g.add_child(cc)
@@ -225,17 +225,16 @@ func run(_boot: Node) -> void:
 	await adv(0.05)
 	g.press_interact()
 	ok(g.state == S.DOOR, "agent at the door")
-	var van_calls: Array = v.view["sequence"]
-	var plates: Array = g.door.agent_view["plates"]
-	g.press_plate(plates.find(van_calls[0]))
+	ok(v.view["targets"].size() == 4 and not v.view.has("rounds"), "van gets only the 4 rounds of targets")
 	t0 = g.time_left
-	g.press_plate(plates.find(DoorData.SYMBOLS[van_calls[1]]["decoy"]))   # the agent misreads a twisted lookalike
+	g.pull_sync()   # the agent pulls before the van has called: every dial is off
 	await adv(0.05)
-	ok(g.door_step == 0 and await until(func(): return v.snap.get("door_step", -1) == 0 and v.snap.get("wrong_plates", 0) == 1), "agent presses the lookalike: sequence restarts on both screens")
-	for id in van_calls:
-		g.press_plate(plates.find(id))
+	ok(g.door_step == 0 and await until(func(): return v.snap.get("wrong_plates", 0) == 1), "early lever pull: buzz shows on both screens")
+	for r in 4:
+		g.solve_dials()   # stands in for the van reading v.view.targets[r] out
+		g.pull_sync()
 		await adv(0.1)
-	ok(g.door_open and await until(func(): return v.snap.get("door_open", false)), "6 plates in the van's order: door opens")
+	ok(g.door_open and await until(func(): return v.snap.get("door_open", false)), "4 syncs: door opens on both screens")
 	await adv(2.0)
 	# MOSAIC: agent describes the glyph, van names the hole from its key
 	ok(g.state == S.MOSAIC and await until(func(): return v.st() == "MOSAIC"), "mosaic on both screens")
@@ -245,7 +244,7 @@ func run(_boot: Node) -> void:
 		var van_answers: int = v.view["piece_key"][agent_describes]
 		g.place_mosaic(p, van_answers)
 		await adv(0.1)
-	ok(g.state == S.WHITEOUT and await until(func(): return v.snap.get("mosaic", []).size() == 6), "all 6 pieces in: white out, van sees 6/6")
+	ok(g.state == S.WHITEOUT and await until(func(): return v.snap.get("mosaic", []).size() == 10), "all 10 pieces in: white out, van sees 10/10")
 	await adv(6.0)
 	ok(g.state == S.COMPLETE and await until(func(): return v.st() == "COMPLETE"), "MISSION 1 COMPLETE on both screens")
 	ui.refresh()

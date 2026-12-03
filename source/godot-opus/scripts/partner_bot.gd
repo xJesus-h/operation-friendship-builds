@@ -26,7 +26,7 @@ const BANGING := "…hear that? Fists on the doors up there. They know you're do
 const DOOR := "Wait. Stop. What IS that? It's not on the plans — it's not on ANY plans. …It's lighting up. Hand on it. Slowly."
 const DOOR_WRONG := "NO — it reset! Back to the start, from the top. Listen to me!"
 const DOOR_OPEN := "It's moving — it's OPENING!"
-const MOSAIC := "It's open — a frame behind it, six holes, six pieces face down. I've got the finished picture. Tell me the glyph on each piece."
+const MOSAIC := "It's open — a frame behind it, ten holes, ten pieces face down. I've got the finished picture. Tell me the symbol on each piece."
 const MOSAIC_ASK := "%s? …checking my key… That one goes %s."
 const MOSAIC_YES := "Yes — locked."
 const MOSAIC_NO := "NO — not there! Cost us five. %s goes %s."
@@ -72,21 +72,17 @@ func lift_call() -> String:
 
 ## The call-out for the step the agent is ON. It always names the NEXT symbol needed.
 func door_call(step: int) -> String:
-	var seq: Array = view["sequence"]
-	if step <= 0:
-		var a: Array = []
-		for i in 4:
-			a.append(DoorData.call_text(seq[i]))
-		return ". ".join(a) + ". Go, go, before it loops!"
-	var need: String = DoorData.call_text(seq[step])
-	if step == seq.size() - 1:
-		return "LAST ONE — %s! Hit it!" % need
-	var then: String = DoorData.call_text(seq[step + 1])
-	return "YES — %d down! Next: %s. Then %s." % [step, need, then]
+	if step >= view["targets"].size():
+		return ""
+	var t: Array = view["targets"][step]
+	var a: Array = []
+	for i in t.size():
+		a.append("Dial %d: %s" % [i + 1, DoorData.SYMBOLS[t[i]]["name"]])   # names only: 4 lookalike warnings overflow the dialog box
+	return ". ".join(a) + ". Then pull the lever."
 
 ## The agent described a glyph; the operator looks it up in HIS key and names the hole.
 func describe_glyph(glyph: String) -> String:
-	return MOSAIC_ASK % [DoorData.GLYPHS[glyph].capitalize(), DoorData.slot_text(view["piece_key"][glyph])]
+	return MOSAIC_ASK % [String(DoorData.SYMBOLS[glyph]["name"]).capitalize(), DoorData.slot_text(view["piece_key"][glyph])]
 
 ## Both serials with the burst signature, read off the telemetry.
 func vent_call() -> String:
@@ -94,4 +90,4 @@ func vent_call() -> String:
 	return VENT_CALL % [s[0], s[1]]
 
 func confirm_mosaic(glyph: String, ok: bool) -> String:
-	return MOSAIC_YES if ok else MOSAIC_NO % [DoorData.GLYPHS[glyph].capitalize(), DoorData.slot_text(view["piece_key"][glyph])]
+	return MOSAIC_YES if ok else MOSAIC_NO % [String(DoorData.SYMBOLS[glyph]["name"]).capitalize(), DoorData.slot_text(view["piece_key"][glyph])]

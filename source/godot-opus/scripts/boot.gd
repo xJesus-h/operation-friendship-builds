@@ -162,11 +162,14 @@ func _shots() -> void:
 	game.player.position = Vector3(22, 0, 0)
 	game._do("touch")
 	game.tick(0.1)
-	game.press_plate(game.door.agent_view["plates"].find(game.door.partner_view["sequence"][0]))
-	game.tick(0.1)
+	game.solve_dials()
+	game.pull_sync()
+	for i in 20:
+		game.tick(0.05)
 	await _snap("3_door")
-	for id in game.door.partner_view["sequence"].slice(1):
-		game.press_plate(game.door.agent_view["plates"].find(id))
+	for r in 3:
+		game.solve_dials()
+		game.pull_sync()
 	for i in 40:
 		game.tick(0.05)
 	var key: Dictionary = game.door.partner_view["piece_key"]
@@ -316,7 +319,7 @@ func _corridorshots() -> void:
 	await _snap("corridor_2_elevator")
 	get_tree().quit()
 
-## Dev tool: `-- --doorshots` — the 20-plate door wall, the agent's plate close-up and 5 mosaic pictures.
+## Dev tool: `-- --doorshots` — the ring-lock gate, one sync, the agent's dial panel and 5 mosaic pictures.
 func _doorshots() -> void:
 	game.test_mode = true
 	game.skip_intro()
@@ -330,6 +333,15 @@ func _doorshots() -> void:
 	game.player.rotation.y = -PI / 2
 	game.cam.rotation.x = 0.0
 	await _snap("door_wall")
+	game.player.position = Vector3(19.5, 0, 0.0)
+	await _snap("door_gate")
+	game.player.position = Vector3(22.0, 0, 0.0)
+	game.state = game.S.DOOR
+	game.solve_dials()
+	game.pull_sync()   # one sync lit, dials reshuffled
+	game.world.animate_dials(game.dial_pos, game.door_step, false, 1.0)
+	await _snap("door_sync1")
+	game.hud.door_panel.show_dials(game.door_step, game.dial_pos)
 	game.hud.door_panel.visible = true
 	await _snap("door_panel")
 	for pic in [0, 2, 4, 5, 7]:

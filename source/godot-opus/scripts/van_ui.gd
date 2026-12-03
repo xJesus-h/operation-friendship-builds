@@ -326,27 +326,27 @@ func _build_hack(page: VBoxContainer) -> void:
 	hold_lbl = _lbl("", 18, C_KHAKI)
 	page.add_child(hold_lbl)
 
-## DOOR: the door camera shows the order the plates must be pressed (upright). His plates are turned.
+## DOOR: the door camera shows this round's 4 target symbols (upright), one per dial.
 func _build_door(page: VBoxContainer) -> void:
-	page.add_child(_lbl("DOOR CAM — the plates must be pressed in THIS order. The agent's 16 plates are shuffled and each one is turned at a random angle, and every symbol has a lookalike: describe them exactly. Wrong plate: back to symbol 1, -0:10.", 16))
+	page.add_child(_lbl("DOOR CAM — ring lock. Tell the agent which symbol each of his 4 dials must point at, then have him pull the lever. Every symbol has a lookalike: describe them exactly. 4 syncs open the door; after each sync the dials reshuffle. Wrong pull: -0:10, same symbols.", 16))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	page.add_child(row)
-	var seq: Array = vg.view["sequence"]
-	for i in seq.size():
+	var tg: Array = vg.view["targets"][0]
+	for i in tg.size():
 		var col := VBoxContainer.new()
 		row.add_child(col)
-		col.add_child(_lbl(str(i + 1), 18, Color.WHITE))
+		col.add_child(_lbl("DIAL %d" % [i + 1], 18, Color.WHITE))
 		var bg := _panel()
 		col.add_child(bg)
 		var p = _plate(120)
-		p.sym_id = seq[i]
+		p.sym_id = tg[i]
 		bg.add_child(p)
-		door_syms.append(bg)
+		door_syms.append(p)
 	door_lbl = _lbl("", 20, C_ORANGE)
 	page.add_child(door_lbl)
 	if vg.solo:
-		page.add_child(_lbl("SOLO: the scripted agent presses whatever you CALL, one at a time:", 15, C_TEAL.lightened(0.4)))
+		page.add_child(_lbl("SOLO: CALL each dial's symbol; the scripted agent pulls the lever after 4 calls:", 15, C_TEAL.lightened(0.4)))
 		var grid := GridContainer.new()
 		grid.columns = 8
 		page.add_child(grid)
@@ -453,9 +453,13 @@ func refresh() -> void:
 	# door
 	var step: int = sn.get("door_step", 0)
 	var open: bool = sn.get("door_open", false)
+	var tg: Array = vg.view["targets"][min(step, vg.view["targets"].size() - 1)]
 	for i in door_syms.size():
-		door_syms[i].modulate = Color(0.5, 1.0, 0.55) if (open or i < step) else (Color(1.25, 1.1, 0.7) if i == step and st == "DOOR" else Color.WHITE)
-	door_lbl.text = "DOOR OPEN" if open else ("Agent at the door — step %d of 6 · wrong plates: %d" % [step + 1, sn.get("wrong_plates", 0)] if st == "DOOR" else "")
+		if door_syms[i].sym_id != tg[i]:
+			door_syms[i].sym_id = tg[i]
+			door_syms[i].queue_redraw()
+		door_syms[i].modulate = Color(0.5, 1.0, 0.55) if open else Color.WHITE
+	door_lbl.text = "DOOR OPEN" if open else ("Agent at the door — sync %d of 4 · wrong pulls: %d" % [step + 1, sn.get("wrong_plates", 0)] if st == "DOOR" else "")
 	for id in plate_calls:
 		plate_calls[id].disabled = st != "DOOR"
 	# mosaic
@@ -465,7 +469,7 @@ func refresh() -> void:
 		if d != p.done:
 			p.done = d
 			p.queue_redraw()
-	mosaic_lbl.text = "Pieces in: %d / 6 · wrong holes: %d" % [filled.size(), sn.get("rejects", 0)] if st == "MOSAIC" or filled.size() > 0 else ""
+	mosaic_lbl.text = "Pieces in: %d / 10 · wrong holes: %d" % [filled.size(), sn.get("rejects", 0)] if st == "MOSAIC" or filled.size() > 0 else ""
 	# radio
 	radio_lbl.text = "\n".join(sn.get("radio", []).slice(-8))
 	ping_btn.text = "PING THE AGENT (%d left)" % sn.get("van_pings", 0)
