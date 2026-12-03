@@ -396,7 +396,9 @@ func _doorshots() -> void:
 	game.player.position = Vector3(19.5, 0, 0.0)
 	await _snap("door_gate")
 	game.player.position = Vector3(22.0, 0, 0.0)
-	game.state = game.S.DOOR
+	game.drill = ""
+	game._do("touch")   # real DOOR HUD, not the breaker practice card
+	game.tick(0.05)
 	game.solve_dials()
 	game.pull_sync()   # one sync lit, dials reshuffled
 	game.world.animate_dials(game.dial_pos, game.door_step, false, 1.0)

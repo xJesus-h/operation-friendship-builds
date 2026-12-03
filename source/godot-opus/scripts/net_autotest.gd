@@ -145,6 +145,7 @@ func run(_boot: Node) -> void:
 	await adv(3.1)
 	g.in_e = false
 	ok(g.state == S.VENTS and await until(func(): return v.st() == "VENTS"), "agent lifts the pipe; van sees VENTS")
+	ok(await until(func(): return ui.cam_tex[0].get_width() == 64, 6.0) and ui.cam_status[0].text.begins_with("JAMMED"), "pump-room cam is jammed during the vents (van can't see which pipe pours)")
 	# VENTS: agent sees the pouring pipe, van has the manifold; the van works it over ENet
 	var leak: int = g.vent_correct
 	var m: int = DoorData.main_of(leak - 1)

@@ -422,7 +422,7 @@ func _do(id: String) -> void:
 			objective = "GET TO THE DOOR"
 		"touch":
 			_set_state(S.DOOR)
-			objective = "TURN THE 4 DIALS TO THE VAN'S SYMBOLS, THEN PULL THE LEVER (4 SYNCS)\nTAB: HANDS ON THE LOCK (CLICK A DIAL / RIGHT-CLICK BACK / CLICK THE LEVER)"
+			objective = "SET THE 4 DIALS TO THE VAN'S SYMBOLS, PULL THE LEVER (4 SYNCS)"
 			hud.door_panel.show_dials(door_step, dial_pos)
 			_mouse(false)
 
@@ -926,7 +926,7 @@ func _tick_play(d: float) -> void:
 		bang_t -= d
 		if bang_t <= 0.0:
 			bang_done = true
-			set_caption("[BANGING FROM ABOVE — muffled voices, fists on the elevator doors, then gunshots]", 4.0)
+			set_caption("[BANGING FROM ABOVE — fists on the elevator doors, then muffled gunshots]", 4.0)
 			say(Bot.BANGING, 4.0)
 
 	_tick_water(d)

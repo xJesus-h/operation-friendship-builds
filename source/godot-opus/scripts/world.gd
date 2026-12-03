@@ -528,11 +528,11 @@ func _gate_age(stone: Color, dark: Color, teal: Color) -> void:
 		var sm := ShaderMaterial.new()
 		if m.albedo_color == stone or m.albedo_color == dark:
 			sm.shader = StoneGrime
-			sm.set_shader_parameter("base", m.albedo_color)
+			sm.set_shader_parameter("base", m.albedo_color.darkened(0.3))   # sit in the dark corridor grade
 		elif m.albedo_color == teal and m.emission_enabled:
 			sm.shader = GlowFlicker
 			sm.set_shader_parameter("col", teal)
-			sm.set_shader_parameter("energy", m.emission_energy_multiplier * 0.55)
+			sm.set_shader_parameter("energy", m.emission_energy_multiplier * 0.4)
 		else:
 			continue
 		sm.next_pass = m.next_pass   # keep the ink outline

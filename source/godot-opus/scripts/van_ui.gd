@@ -283,6 +283,8 @@ func _tick_cams(delta: float) -> void:
 		var live: bool = cam_age[i] < 2.0
 		var lb: Label = cam_status[i]
 		lb.text = ("● REC  LIVE" if fmod(Time.get_ticks_msec() / 1000.0, 1.0) < 0.6 else "   REC  LIVE") if live else "NO SIGNAL"
+		if i == 0 and live and vg.st() == "VENTS":
+			lb.text = "JAMMED — ask him what's pouring"
 		lb.add_theme_color_override("font_color", C_RED if not live else Color(1, 0.3, 0.25))
 
 ## VENTS: a drawn pipe schematic laid out like the room (3 mains x 3 pipes, codes only, no water), main shut-offs,
