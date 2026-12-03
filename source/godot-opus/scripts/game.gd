@@ -1,6 +1,6 @@
 extends Node3D
 ## Operation Friendship — Mission 1 "Wake Up": state machine + rules.
-## INTRO -> PIPE -> VENTS -> ELEVATOR -> DOOR_WALK -> DOOR (Simon Says) -> MOSAIC
+## INTRO -> PIPE -> VENTS -> ELEVATOR -> DOOR_WALK -> DOOR (ring lock) -> MOSAIC
 ##       -> WHITEOUT ("LAST WEEK") -> COMPLETE.   Timer 0:00 anywhere in play -> FAILED.
 ## All game time goes through tick(delta) so the headless auto-test can drive it.
 ## Controls: WASD, mouse look, E / hold E, C or Ctrl (hold) crouch, Space jump

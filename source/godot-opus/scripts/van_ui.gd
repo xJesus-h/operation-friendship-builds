@@ -363,9 +363,9 @@ func _build_door(page: VBoxContainer) -> void:
 			grid.add_child(b)
 			plate_calls[id] = b
 
-## MOSAIC: the finished picture + which glyph belongs in each hole. Only the agent sees his frame + pieces.
+## MOSAIC: the finished picture + which symbol belongs in each hole. Only the agent sees his frame + pieces.
 func _build_mosaic(page: VBoxContainer) -> void:
-	page.add_child(_lbl("MOSAIC — %s. The agent has six face-down pieces (a coloured glyph on each; pairs share a colour) and a frame with six holes. He describes a glyph, you tell him which hole. Wrong hole: -0:05." % DoorData.PICTURES[vg.view["picture"]].to_upper(), 16))
+	page.add_child(_lbl("MOSAIC — %s. The agent has ten pieces, each showing a door symbol, and a frame with ten holes. He describes the symbol, you tell him which hole. Wrong hole: -0:05." % DoorData.PICTURES[vg.view["picture"]].to_upper(), 16))
 	var grid := GridContainer.new()
 	grid.columns = DoorData.COLS
 	grid.add_theme_constant_override("h_separation", 2)

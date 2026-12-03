@@ -2,7 +2,7 @@ extends RefCounted
 ## Mission 1 data for EVERY beat, kept SPLIT the way the two-player game needs it:
 ##   agent_view   = what the field agent can see inside (physical things)
 ##   partner_view = what the van operator sees (data: telemetry, notes, CCTV)
-## Only the host compares the two (check_vent / code / check_plate / check_mosaic). Neither player's
+## Only the host compares the two (check_vent / code / check_sync / check_mosaic). Neither player's
 ## word decides anything. The van client is only ever sent partner_view.
 ##
 ##   WATER     agent: the serial stencilled on each of the 9 vents (by vent number 1-9)
