@@ -8,16 +8,20 @@ extends RefCounted
 
 const World := preload("res://scripts/world.gd")
 const LEN := 10.0
-const JOINTS := ["hips", "spine", "neck", "head", "shoulder_L", "shoulder_R", "elbow_L", "elbow_R", "wrist_L",
-	"wrist_R", "hip_L", "hip_R", "knee_L", "knee_R", "ankle_L", "ankle_R"]
-## Joint rotations (radians). x = swing forward(-)/back(+), z = spread.
-const POSE_STAND := {"shoulder_L": Vector3(0.05, 0, 0.1), "shoulder_R": Vector3(0.05, 0, -0.1),
-	"elbow_L": Vector3(-0.25, 0, 0), "elbow_R": Vector3(-0.25, 0, 0)}
+const MESHY := preload("res://art/meshy/soldier_meshy.glb")   # Meshy soldier, Mixamo rig (Walking / Running)
+## Bones aimed by the poses: key -> [bone, child it points at]. Parent-first order.
+const AIM := {"neck": ["Neck", "Head"], "arm_L": ["LeftArm", "LeftForeArm"], "fore_L": ["LeftForeArm", "LeftHand"],
+	"arm_R": ["RightArm", "RightForeArm"], "fore_R": ["RightForeArm", "RightHand"],
+	"thigh_L": ["LeftUpLeg", "LeftLeg"], "shin_L": ["LeftLeg", "LeftFoot"],
+	"thigh_R": ["RightUpLeg", "RightLeg"], "shin_R": ["RightLeg", "RightFoot"]}
+## Poses = bone directions in the body's own space (+Y up, +Z his front, +X his left).
+const POSE_STAND := {"neck": Vector3(0, 1, 0.08), "arm_L": Vector3(0.2, -1, 0.02), "fore_L": Vector3(0.08, -1, 0.15),
+	"arm_R": Vector3(-0.2, -1, 0.02), "fore_R": Vector3(-0.08, -1, 0.15),
+	"thigh_L": Vector3(0.04, -1, 0), "shin_L": Vector3(0.02, -1, -0.03), "thigh_R": Vector3(-0.04, -1, 0), "shin_R": Vector3(-0.02, -1, -0.03)}
 ## Pinned on his back: arms up on the pipe, right knee raised over it, chin up to look down his body.
-const POSE_LIE := {"neck": Vector3(-0.45, 0, 0), "shoulder_L": Vector3(-1.15, 0, 0.2), "shoulder_R": Vector3(-1.0, 0, -0.25),
-	"elbow_L": Vector3(-0.35, 0, 0), "elbow_R": Vector3(-0.45, 0, 0), "wrist_L": Vector3(0.4, 0, 0), "wrist_R": Vector3(0.4, 0, 0),
-	"hip_L": Vector3(-0.12, 0, 0.05), "knee_L": Vector3(0.15, 0, 0), "hip_R": Vector3(-1.15, 0, -0.08),
-	"knee_R": Vector3(1.55, 0, 0), "ankle_L": Vector3(-0.3, 0, 0), "ankle_R": Vector3(-0.1, 0, 0)}
+const POSE_LIE := {"neck": Vector3(0, 0.7, 0.7), "arm_L": Vector3(0.3, -0.35, 0.9), "fore_L": Vector3(0.05, -0.6, 0.8),
+	"arm_R": Vector3(-0.3, -0.4, 0.88), "fore_R": Vector3(-0.05, -0.65, 0.75),
+	"thigh_L": Vector3(0.06, -1, 0.08), "shin_L": Vector3(0.02, -1, 0.04), "thigh_R": Vector3(-0.06, -0.45, 0.9), "shin_R": Vector3(0, -1, -0.2)}
 ## Camera keys: [time, position, look-at]
 const SHOTS := [
 	[0.0, Vector3(0.45, 1.75, 1.5), Vector3(2.0, 1.3, 0.0)],
@@ -36,19 +40,33 @@ const GLIDE_T := 8.3
 
 var game
 var body: Node3D
-var joints := {}
+var skel: Skeleton3D
+var anim: AnimationPlayer
+var bones := {}      # pose key -> [bone idx, child idx]
+var to_skel: Basis   # body-space direction -> skeleton space
 var cam: Camera3D
 var stand_xf: Transform3D
 var lie_xf: Transform3D
 
 func _init(g) -> void:
 	game = g
-	body = g.world.prop("soldier_body", Vector3.ZERO, 0.0, null, 0.006)
-	for n in body.find_children("*", "Node3D", true, false):
-		if String(n.name) in JOINTS:
-			joints[String(n.name)] = n
+	body = MESHY.instantiate()
+	g.world.add_child(body)
+	skel = body.find_children("*", "Skeleton3D", true, false)[0]
+	anim = body.find_children("*", "AnimationPlayer", true, false)[0]
+	for k in AIM:
+		bones[k] = [skel.find_bone("mixamorig_" + AIM[k][0]), skel.find_bone("mixamorig_" + AIM[k][1])]
+	var rel := Transform3D.IDENTITY
+	var n: Node = skel
+	while n != body:
+		rel = (n as Node3D).transform * rel
+		n = n.get_parent()
+	to_skel = rel.basis.orthonormalized().inverse()
+	_toon(body)
+	var hips := rel * skel.get_bone_global_rest(skel.find_bone("mixamorig_Hips")).origin
 	# lying on his back, head toward the door, the pipe across his thighs (hips land at x 2.75)
-	lie_xf = Transform3D(Basis.from_euler(Vector3(-PI / 2, PI / 2, 0)), Vector3(3.3, 0.33, 0.0))
+	var lb := Basis.from_euler(Vector3(-PI / 2, PI / 2, 0))
+	lie_xf = Transform3D(lb, Vector3(2.75, 0.17, 0.0) - lb * hips)
 	stand_xf = Transform3D(Basis.from_euler(Vector3(0, PI / 2, 0)), Vector3(1.0, 0, 0.1))
 	body.visible = false
 	cam = Camera3D.new()
@@ -73,11 +91,44 @@ static func _ease(x: float) -> float:
 	x = clamp(x, 0.0, 1.0)
 	return x * x * (3.0 - 2.0 * x)
 
+## Cel shading + black outline, same look as the Blender props (keeps Meshy's colour texture).
+func _toon(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi: MeshInstance3D = n
+		for si in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(si) as BaseMaterial3D
+			var m := StandardMaterial3D.new()
+			m.albedo_texture = src.albedo_texture if src else null
+			m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+			m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+			m.roughness = 1.0
+			var o := StandardMaterial3D.new()
+			o.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			o.albedo_color = Color.BLACK
+			o.cull_mode = BaseMaterial3D.CULL_FRONT
+			o.grow = true
+			o.grow_amount = 0.008
+			m.next_pass = o
+			mi.set_surface_override_material(si, m)
+	for c in n.get_children():
+		_toon(c)
+
+## Point each posed bone along its direction, blending pose a -> b by k. Parents first.
 func _pose(a: Dictionary, b: Dictionary, k: float) -> void:
-	for j in joints:
-		var ra: Vector3 = a.get(j, Vector3.ZERO)
-		var rb: Vector3 = b.get(j, Vector3.ZERO)
-		joints[j].rotation = ra.lerp(rb, k)
+	for key in AIM:
+		if not (a.has(key) or b.has(key)):
+			continue
+		var da: Vector3 = Vector3(a.get(key, b.get(key))).normalized()
+		var db: Vector3 = Vector3(b.get(key, da)).normalized()
+		var want := (to_skel * da.slerp(db, k)).normalized()
+		var bi: int = bones[key][0]
+		var g := skel.get_bone_global_pose(bi)
+		var cur := (skel.get_bone_global_pose(bones[key][1]).origin - g.origin).normalized()
+		if cur.dot(want) > 0.9999:
+			continue
+		var ng := Basis(Quaternion(cur, want)) * g.basis.orthonormalized()
+		var pb := skel.get_bone_global_pose(skel.get_bone_parent(bi)).basis.orthonormalized()
+		skel.set_bone_pose_rotation(bi, Quaternion((pb.inverse() * ng).orthonormalized()))
 
 func update(t: float) -> void:
 	_update_body(t)
@@ -91,19 +142,15 @@ func _update_body(t: float) -> void:
 		var xf := stand_xf
 		xf.origin = stand_xf.origin.lerp(Vector3(2.45, 0, 0.1), k)
 		var walking := t < 2.4
-		var sw := sin(t * 7.0) * (0.45 if walking else 0.0)
-		var p := POSE_STAND.duplicate()
-		p["shoulder_L"] = Vector3(sw * 0.8, 0, 0.1)
-		p["shoulder_R"] = Vector3(-sw * 0.8, 0, -0.1)
-		p["hip_L"] = Vector3(-sw, 0, 0)
-		p["hip_R"] = Vector3(sw, 0, 0)
-		p["knee_L"] = Vector3(maxf(0.0, sw) * 1.2, 0, 0)
-		p["knee_R"] = Vector3(maxf(0.0, -sw) * 1.2, 0, 0)
+		if walking:
+			anim.assigned_animation = "Walking"
+			anim.seek(fmod(t, anim.current_animation_length), true)
+		else:
+			skel.reset_bone_poses()
+			_pose(POSE_STAND, POSE_STAND, 0.0)
 		if t > 2.6:   # looks up at the bursting main
-			p["neck"] = Vector3(0.45 * _ease((t - 2.6) / 0.5), 0, 0)
-		xf.origin.y = absf(sin(t * 7.0)) * 0.03 if walking else 0.0
+			_pose({"neck": Vector3(0, 1, 0.08)}, {"neck": Vector3(0, 0.85, -0.5)}, _ease((t - 2.6) / 0.5))
 		body.transform = xf
-		_pose(p, p, 0.0)
 	else:
 		# knocked flat: the body swings down onto its back, joints go to the pinned pose
 		var k := _ease((t - FALL_T) / FALL_LEN)
@@ -111,11 +158,12 @@ func _update_body(t: float) -> void:
 		from.origin = Vector3(2.45, 0, 0.1)
 		var q := Quaternion(from.basis).slerp(Quaternion(lie_xf.basis), k)
 		body.transform = Transform3D(Basis(q), from.origin.lerp(lie_xf.origin, k))
-		_pose(POSE_STAND, POSE_LIE, _ease((t - FALL_T) / (FALL_LEN + 0.6)))
-		# a small struggle once pinned
-		if t > FALL_T + 1.2:
-			joints["shoulder_L"].rotation.x += sin(t * 5.0) * 0.06
-			joints["shoulder_R"].rotation.x += sin(t * 5.0 + 1.0) * 0.06
+		skel.reset_bone_poses()
+		var lie := POSE_LIE.duplicate()
+		if t > FALL_T + 1.2:   # a small struggle once pinned
+			lie["arm_L"] = POSE_LIE["arm_L"] + Vector3(0, sin(t * 5.0) * 0.12, 0)
+			lie["arm_R"] = POSE_LIE["arm_R"] + Vector3(0, sin(t * 5.0 + 1.0) * 0.12, 0)
+		_pose(POSE_STAND, lie, _ease((t - FALL_T) / (FALL_LEN + 0.6)))
 
 func _update_pipe(t: float) -> void:
 	var pipe: Node3D = game.world.pipe
