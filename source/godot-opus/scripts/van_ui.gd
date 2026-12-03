@@ -211,6 +211,8 @@ func _build() -> void:
 	add_child(end_lbl)
 
 func show_screen(s: String) -> void:
+	if door_pop:
+		door_pop.visible = false   # the pop-up sits on the root; don't let it follow you to other tabs
 	if screen != s and screen != "":
 		Audio.play("radio_crackle" if s == "RADIO" else "ui_click", -10.0, "UI", 0.0)
 	screen = s
@@ -303,7 +305,7 @@ func _build_vents(page: VBoxContainer) -> void:
 		var s: String = pipes.codes[i]
 		var b := _hit(Pipes.pipe_rect(i), vg.select.bind(s))
 		b.toggle_mode = true
-		b.tooltip_text = "Pick valve %s" % s
+		b.tooltip_text = "Pick pipe %s" % s
 		pipes.add_child(b)
 		valve_btns[s] = b
 	# the remote valve motor: hacked control line -> trace game -> crank
@@ -421,7 +423,7 @@ func _door_zoom(i: int) -> void:
 func _build_door(page: VBoxContainer) -> void:
 	door_lbl = _now_lbl()
 	page.add_child(door_lbl)
-	page.add_child(_lbl("Tell him which symbol each dial points at, then he pulls the lever. Every symbol has a lookalike, so describe it exactly. Wrong pull: −0:10.", 15, C_KHAKI))
+	page.add_child(_lbl("Tell him which symbol each dial points at, then he pulls the lever. Every symbol has a lookalike, so describe it exactly. Wrong pull: −0:10. Click a symbol to blow it up.", 15, C_KHAKI))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 22)
 	page.add_child(row)
@@ -619,6 +621,8 @@ func refresh() -> void:
 	var tg: Array = vg.view["targets"][min(step, vg.view["targets"].size() - 1)]
 	for i in door_syms.size():
 		if door_syms[i].sym_id != tg[i]:
+			if door_pop:
+				door_pop.visible = false   # new round: the open pop-up would show an old symbol
 			door_syms[i].sym_id = tg[i]
 			door_syms[i].queue_redraw()
 		door_syms[i].modulate = Color(0.5, 1.0, 0.55) if open else Color.WHITE
