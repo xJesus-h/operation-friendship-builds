@@ -622,12 +622,13 @@ func animate_pour(t: float, on: bool, level: float) -> void:
 		var c: MeshInstance3D = pours[i]
 		c.visible = on
 		var h: float = 2.7 - level
-		c.scale = Vector3(1.0 + sin(t * 17.0 + i) * 0.25, h / 2.6, 1.0 + cos(t * 13.0 + i) * 0.25)
+		var jet := 2.6 if i == 0 else 1.0      # column 0 = the leaking vent: a fat jet you can't miss
+		c.scale = Vector3((1.0 + sin(t * 17.0 + i) * 0.25) * jet, h / 2.6, (1.0 + cos(t * 13.0 + i) * 0.25) * jet)
 		c.position.y = level + h * 0.5
 		var sp: MeshInstance3D = splashes[i]
 		sp.visible = on
 		sp.position.y = level + 0.02
-		var s := 1.0 + 0.6 * sin(t * 9.0 + i * 2.0)
+		var s := (1.0 + 0.6 * sin(t * 9.0 + i * 2.0)) * (2.0 if i == 0 else 1.0)
 		sp.scale = Vector3(s, 1, s)
 	for r in ripples.size():
 		var rg: MeshInstance3D = ripples[r]
@@ -644,7 +645,8 @@ func animate_pour(t: float, on: bool, level: float) -> void:
 		var span: float = max(0.1, top - level)
 		var f := fposmod(t * 1.6 + (j % 4) * 0.25 + j * 0.07, 1.0)
 		dr.position.y = top - f * span
-		dr.scale = Vector3(1.0 - f * 0.4, 1.0 + f * 1.2, 1.0 - f * 0.4)
+		var big := 1.8 if j < 4 else 1.0       # drops 0-3 fall in the leak's jet
+		dr.scale = Vector3((1.0 - f * 0.4) * big, 1.0 + f * 1.2, (1.0 - f * 0.4) * big)
 
 ## The cutscene's set dressing: blue door frame, blocked entry, fuse box, PIPELINE stencil,
 ## DANGER signs, lockers, crates, ceiling cables, grime band and rust drips. Flat colour only.
@@ -733,6 +735,9 @@ func turn_valve(i: int, rad: float) -> void:
 func set_burst_vent(index: int) -> void:
 	var p: Vector3 = vent_info[index]["pos"]
 	pours[0].position = Vector3(p.x, pours[0].position.y, p.z)
+	var jm: StandardMaterial3D = pours[0].material_override     # brighter, whiter jet than the murky ceiling pours
+	jm.albedo_color = Color(0.78, 0.9, 0.95, 0.8)
+	jm.emission = Color(0.55, 0.7, 0.75)
 	for j in 4:
 		drops[j].position = Vector3(p.x, drops[j].position.y, p.z)
 	splashes[0].position = Vector3(p.x, splashes[0].position.y, p.z)
@@ -868,22 +873,23 @@ func walkable(p: Vector3, side_open: bool, crouch := false, shimmy := false, hat
 # (new, separate from the room build above: serial stencils, vent steam, floor sign, breaker panel)
 const POS_FLOOR_SIGN := Vector3(16.9, 0, 1.0)     # where the agent stands to read the floor sign
 const POS_BREAKERS := Vector3(11.4, 0, -1.0)      # ...and the lift breaker panel
-var steam: Array = []                              # one steam cloud per vent (hides the burst one)
+var steam: Array = []                              # steam clouds on the dry vents
 
-## Each vent's serial stencilled beside its number (the van only knows vents by serial).
+## Each vent's code on a big plate beside its number, both sides of the duct (the van only knows vents by code).
 func stencil_serials(serials: Array) -> void:
 	for i in vent_info.size():
 		var p: Vector3 = vent_info[i]["pos"]
 		@warning_ignore("integer_division")
 		var dx: float = DUCT_XS[i / 3]
 		for side in [-1.0, 1.0]:
-			var l := label(serials[i], Vector3(dx + side * 0.557, VENT_Y - 0.02, p.z + side * 0.42), side * PI / 2,
-				Color(0.95, 0.9, 0.72), 40)
+			box(Vector3(dx + side * 0.562, VENT_Y - 0.02, p.z + side * 0.52), Vector3(0.01, 0.36, 0.78), Color(0.08, 0.09, 0.1), true)
+			var l := label(serials[i], Vector3(dx + side * 0.57, VENT_Y - 0.02, p.z + side * 0.52), side * PI / 2,
+				Color(1.0, 0.86, 0.3), 80)
 			l.pixel_size = 0.004
-			l.outline_size = 8
-			l.outline_modulate = Color(0.05, 0.08, 0.12)
+			l.outline_size = 10
+			l.outline_modulate = Color(0.0, 0.0, 0.0)
 
-## Thin steam on all nine vents (atmosphere only); the water visibly pours out of the leaking one.
+## Thin steam on the eight dry vents (atmosphere only); the leaking one gets the water jet instead.
 func vent_steam(leak: int) -> void:
 	# soft round puffs (radial-gradient texture), two per vent, instead of flat slabs
 	var g := Gradient.new()
@@ -898,6 +904,8 @@ func vent_steam(leak: int) -> void:
 	tex.width = 128
 	tex.height = 128
 	for i in vent_info.size():
+		if i == leak:
+			continue
 		for k in 2:
 			var q := MeshInstance3D.new()
 			var qm := QuadMesh.new()
