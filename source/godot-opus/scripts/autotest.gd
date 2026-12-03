@@ -22,6 +22,14 @@ func adv(sec: float) -> void:
 	for i in n:
 		g.tick(0.05)
 
+## Mouse click on whatever is drawn at world point p (as the player would aim the cursor at it).
+func click(button: int, p: Vector3) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = true
+	ev.position = g.cam.unproject_position(p)
+	g._unhandled_input(ev)
+
 func near(a: float, b: float) -> bool:
 	return abs(a - b) < 0.01
 
@@ -80,7 +88,7 @@ func run(boot: Node) -> void:
 	g.in_e = true
 	adv(2.5)
 	ok(g.state == S.PIPE, "releasing E resets the hold")
-	adv(0.6)
+	adv(0.6)   # E still held a moment past the lift: must not bleed the tap the agent stands under
 	g.in_e = false
 	ok(g.pipe_lifted and g.state == S.VENTS, "hold E 3 s lifts the pipe")
 	adv(2.0)
@@ -122,6 +130,7 @@ func run(boot: Node) -> void:
 	ok(g.van_request("main", vm) and not g.main_open[vm] and g.snapshot()["steps"][1][1], "van shuts the main (step 2 ticks)")
 	# shut main backs pressure into the next one; the first burst is a free practice
 	t = g.time_left
+	ok(near(g.pressure[vo], Game.PRESS_START), "overflow main starts at normal pressure")
 	adv(10.1)
 	ok(g.vent_bursts == 0 and near(g.time_left, t - 10.1) and "PRACTICE" in g.caption and g.pressure[vo] < 0.6,
 		"overflow main reaches red: first burst is a free practice")
@@ -382,15 +391,27 @@ func run(boot: Node) -> void:
 	var first: String = g.hud.dialog_lbl.text
 	ok(first == g.bot.door_call(0) and String(DoorData.SYMBOLS[targets[0][0]]["name"]) in first and String(DoorData.SYMBOLS[targets[0][3]]["name"]) in first
 		and first.ends_with("Then pull the lever."), "partner calls all 4 dial targets, then the lever")
+	# hands on the 3D lock: Tab hides the close-up, clicks go through the camera onto the dials / lever
+	key(KEY_TAB)
+	ok(not g.hud.door_panel.visible, "Tab hides the close-up: hands on the 3D lock")
+	g.player.rotation.y = -PI / 2
+	g.cam.rotation.x = 0.0
 	var d0: int = g.dial_pos[0]
-	g.turn_dial(0, 1)
-	ok(g.dial_pos[0] == posmod(d0 + 1, 5) and g.door_step == 0, "turning a dial moves one wedge; nothing judged yet")
-	g.turn_dial(0, -1)
+	var d2: int = g.dial_pos[2]
+	click(MOUSE_BUTTON_LEFT, g.world.dials[2].global_position)
+	click(MOUSE_BUTTON_LEFT, g.world.dials[0].global_position)
+	ok(g.dial_pos[0] == posmod(d0 + 1, 5) and g.dial_pos[2] == posmod(d2 + 1, 5) and g.door_step == 0,
+		"clicking a 3D dial turns that dial one wedge; nothing judged yet")
+	click(MOUSE_BUTTON_RIGHT, g.world.dials[0].global_position)
+	click(MOUSE_BUTTON_RIGHT, g.world.dials[2].global_position)
+	ok(g.dial_pos[0] == d0 and g.dial_pos[2] == d2, "right-click turns it back")
 	t = g.time_left
-	g.pull_sync()   # every dial starts off target
+	click(MOUSE_BUTTON_LEFT, g.world.lever.to_global(Vector3(-0.2, 0.12, 0)))   # every dial starts off target
 	ok(near(g.time_left, t - 10.0) and g.door_step == 0, "lever with dials off: -10 s, same round")
 	ok(g.hud.dialog_lbl.text == Bot.DOOR_WRONG, "wrong-pull partner line")
 	g.solve_dials()
+	key(KEY_TAB)
+	ok(g.hud.door_panel.visible, "Tab brings the close-up back")
 	g.hud.door_panel.lever.pressed.emit()   # through the real lever button
 	ok(g.door_step == 1 and not g.door_open, "all 4 dials on target + lever = sync 1")
 	ok(g.dial_pos == rounds[1]["start"], "after a sync the dials reshuffle to round 2")
