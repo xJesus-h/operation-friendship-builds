@@ -339,10 +339,15 @@ func _minishots() -> void:
 	ui.setup(v, self, false)
 	await _snap("mini_van_vents_practice")
 	game.van_request("select", Game.TEST_VALVE)
+	game.van_request("patch", Game.TEST_VALVE)
 	game.van_request("crank", Game.CRANK_RAD)
 	var leak: int = game.vent_correct
 	game.van_request("select", game.door.leak_serial())
 	game.van_request("main", Game.DoorData.main_of(leak - 1))
+	game.tick(0.1)
+	ui.show_screen("VENTS")
+	await _snap("mini_van_vents_trace")
+	game.van_request("patch", game.door.leak_serial())
 	game.van_request("crank", Game.CRANK_RAD * 0.4)
 	game.tick(0.1)
 	ui.show_screen("VENTS")
@@ -374,8 +379,10 @@ func _doorshots() -> void:
 	game.skip_intro()
 	game._do("pipe")
 	game.van_request("select", Game.TEST_VALVE)   # first-run practice valve, then the real one
+	game.van_request("patch", Game.TEST_VALVE)
 	game.van_request("crank", Game.CRANK_RAD)
 	game.van_request("select", game.door.leak_serial())
+	game.van_request("patch", game.door.leak_serial())
 	game.van_request("main", Game.DoorData.main_of(game.vent_correct - 1))
 	game.van_request("crank", Game.CRANK_RAD)
 	for i in 30:
@@ -403,6 +410,20 @@ func _doorshots() -> void:
 			b.get_child(0).queue_redraw()
 		game.hud.door_panel.show_mosaic()
 		await _snap("mosaic_%d" % pic)
+	game.hud.door_panel.visible = false
+	var v := VanGame.new()     # the van's DOOR + MOSAIC screens (solo van: call buttons shown)
+	v.setup(game.door.partner_view, game.snapshot(), game.van_request, game)
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	add_child(layer)
+	var ui := VanUI.new()
+	layer.add_child(ui)
+	ui.setup(v, self, false)
+	ui.show_screen("DOOR")
+	await _snap("door_van")
+	game.state = game.S.MOSAIC
+	ui.show_screen("MOSAIC")
+	await _snap("mosaic_van")
 	get_tree().quit()
 
 func _snap(shot_name: String) -> void:

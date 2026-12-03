@@ -159,9 +159,15 @@ func run(_boot: Node) -> void:
 	await adv(1.0)
 	ok(g.drill == "valve" and g.sel == Game.TEST_VALVE and absf(g.time_left - tp) < 0.01 and await until(func(): return v.snap.get("drill", "") == "valve"),
 		"practice valve: real valves refused, TEST selected, clock stopped")
+	v.crank(1.0)
+	v.patch_cut()
+	await adv(0.5)
+	ok(g.crank == 0.0 and absf(g.time_left - tp) < 0.01, "crank refused until the van patches in; a cut trace costs nothing in practice")
+	v.patch(Game.TEST_VALVE)
 	v.crank(Game.CRANK_RAD + 0.1)
 	ok(await until(func(): return g.drill == "" and g.sel == ""), "van turns the TEST wheel 4 times: practice done, clock runs")
 	v.select(g.door.serial_of(w1))
+	v.patch(g.door.serial_of(w1))
 	v.main(m)
 	ok(await until(func(): return not g.main_open[m] and g.sel == g.door.serial_of(w1)) and await until(func(): return v.snap.get("mains", [])[m] == false),
 		"van selects a valve and shuts its main over ENet; van sees it")
@@ -174,6 +180,11 @@ func run(_boot: Node) -> void:
 	ok(g.bleeding == o and v.snap.get("bleeding", -1) == o and g.pressure[o] < 0.5, "agent's bleed keeps the overflow main out of the red; van sees it")
 	v.select(g.door.leak_serial())
 	await until(func(): return g.sel == g.door.leak_serial())
+	var tc: float = g.time_left
+	v.patch_cut()
+	await until(func(): return g.time_left < tc - 2.0)
+	ok(g.time_left < tc - 2.5, "a cut trace line costs the van 0:03 (live clock)")
+	v.patch(g.door.leak_serial())
 	v.crank(Game.CRANK_RAD)
 	await adv(0.5)
 	ok(g.vent_shut and await until(func(): return v.st() == "ELEVATOR" and v.snap.get("vent_shut", false)), "van cranks the pouring pipe's valve -> lift beat on both screens")
