@@ -71,6 +71,7 @@ func tick(g, d: float) -> void:
 			if n == 0 or not g.van_request("select", valve):
 				valve = ""
 				return
+			g.van_request("patch", valve)           # the bot is the van: it patches into the motor at once
 			var m := DoorData.main_of(n - 1)
 			for k in 3:
 				if not g.main_open[k]:

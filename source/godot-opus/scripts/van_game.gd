@@ -59,6 +59,13 @@ func main(m: int) -> void:
 func crank(rad: float) -> void:
 	request("crank", rad)
 
+## Remote valve motor: the van's trace line reached the selected valve's motor (or a sweep cut it).
+func patch(serial: String) -> void:
+	request("patch", serial)
+
+func patch_cut() -> void:
+	request("patch_cut")
+
 ## Solo VAN only (the scripted agent can't hear you): these clicks are your voice.
 func call_plate(id: String) -> void:
 	request("call", {"kind": "plate", "value": id})
@@ -69,23 +76,23 @@ func call_slot(slot: int) -> void:
 func objective() -> String:
 	match st():
 		"INTRO", "CUTSCENE", "PIPE":
-			return "He's pinned — get ready for the vents"
+			return "He's pinned. Get ready for the vents"
 		"VENTS":
 			if snap.get("drill", "") == "valve":
-				return "Practice (clock paused): click the TEST valve, then spin the wheel"
-			return "VENTS — he reads you the pouring pipe's code. Shut its main, he bleeds it, you crank it closed"
+				return "Practice, clock paused: pick TEST, trace the line, turn the wheel"
+			return "VENTS: he reads you the pouring pipe's code. Shut it off from the van"
 		"ELEVATOR":
 			if snap.get("drill", "") == "breaker":
-				return "Practice (clock paused): he flips the TEST breaker"
+				return "Practice, clock paused: he flips the TEST breaker"
 			if not snap.get("code_ok", false):
-				return "WIRING (HACK) — he reads you the lights, you tell him which breakers to flip"
-			return "Keep the lift brake in the green (HACK) while he crawls for the crowbar"
+				return "HACK: he reads you the lights, you tell him which breakers to flip"
+			return "HACK: keep the lift brake in the green while he gets the crowbar"
 		"DOOR_WALK":
-			return "He's heading for the door — open the DOOR tab"
+			return "He's heading for the door. Open DOOR"
 		"DOOR":
-			return "CALL THE 6-SYMBOL ORDER (DOOR) — his plates are twisted round"
+			return "DOOR: tell him the symbol for each of his 4 dials"
 		"MOSAIC":
-			return "MOSAIC — he describes a glyph, you tell him which hole (MOSAIC)"
+			return "MOSAIC: he describes a symbol, you tell him which hole"
 		"WHITEOUT", "COMPLETE":
 			return "COMPLETE"
 		"FAILED":

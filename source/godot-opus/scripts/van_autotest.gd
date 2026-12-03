@@ -72,6 +72,18 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	ok(v.snap["drill"] == "valve" and ui.test_btn.visible and ui.vent_steps.text.begins_with("○ Practice"), "practice valve card + TEST valve before the clock")
 	var tp: float = v.time_left()
 	ui.test_btn.pressed.emit()
+	adv(0.1)
+	drag(Game.CRANK_RAD + 0.3)
+	adv(0.1)
+	ok(h.sel == Game.TEST_VALVE and h.crank == 0.0 and h.patched == "" and ui.tracer.visible and not ui.crank_wheel.visible,
+		"TEST selected: the wheel is refused until the van patches into the motor (trace board shown)")
+	trace([Vector2(50, 129), Vector2(101, 129)])     # straight into a firewall block
+	adv(0.1)
+	ok(ui.tracer.pts.is_empty() and h.patched == "" and near(v.time_left(), tp), "trace hits a firewall: line cut, back to the van, free in practice")
+	trace(ui.tracer.SAFE.slice(1))
+	adv(0.1)
+	ok(h.patched == Game.TEST_VALVE and v.snap["patched"] == Game.TEST_VALVE and ui.crank_wheel.visible and not ui.tracer.visible,
+		"line traced from the van to the motor: TEST valve patched in, the wheel unlocks")
 	drag(-PI)     # anticlockwise does nothing
 	adv(2.0)
 	ok(h.sel == Game.TEST_VALVE and h.crank == 0.0 and near(v.time_left(), tp), "TEST selected, wrong-way drag ignored, clock stopped")
@@ -88,6 +100,13 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	ui.main_btns[m].pressed.emit()
 	adv(0.1)
 	ok(h.sel == leak_s and not h.main_open[m] and h.bleeding == o, "van selects the valve + shuts its main; agent bleeds the overflow main")
+	var tc: float = v.time_left()
+	trace([Vector2(50, 129), Vector2(101, 129)])
+	adv(0.1)
+	ok(near(v.time_left(), tc - 0.1 - Game.PATCH_PENALTY) and h.patched == "", "live clock: a cut trace line costs 0:03")
+	trace(ui.tracer.SAFE.slice(1))
+	adv(0.1)
+	ok(h.patched == leak_s, "van patches into the pouring pipe's valve motor")
 	var t0: float = v.time_left()
 	drag(Game.CRANK_RAD * 0.5)
 	adv(0.1)
@@ -209,6 +228,24 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	ok(ui.ping_lbl.text.contains("AGENT PING"), "agent PING flashes on the van screen")
 	adv(301.0)
 	ok(v.st() == "FAILED" and ui.end_lbl.text.begins_with("SIGNAL LOST"), "nobody shuts the vent: agent drowns / time runs out -> SIGNAL LOST")
+
+## Draw the patch-in line from the VAN point through pts with real mouse events (sweeps off: deterministic path).
+func trace(pts: Array) -> void:
+	var tr: Control = ui.tracer
+	tr.hazards_on = false
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = true
+	e.position = tr.A
+	tr._gui_input(e)
+	for p in pts:
+		var mm := InputEventMouseMotion.new()
+		mm.position = p
+		tr._gui_input(mm)
+	e = e.duplicate()
+	e.pressed = false
+	tr._gui_input(e)
+	tr.hazards_on = true
 
 ## A van request the host must refuse: the brake while the agent is still at the vents.
 ## Drag round the crank wheel by rad (clockwise if > 0) with real mouse events.

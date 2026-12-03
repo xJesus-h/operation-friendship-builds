@@ -268,7 +268,10 @@ func build() -> void:
 				l.outline_size = 14
 				l.outline_modulate = Color(0.05, 0.1, 0.2)
 				l.shaded = true
-			vents.append(cyl(pos + Vector3(0, -0.16, 0), 0.07, 0.03, Color(0.55, 0.57, 0.6), true))
+			var vw := cyl(pos + Vector3(0, -0.16, 0), 0.07, 0.03, Color(0.55, 0.57, 0.6), true)
+			for k in 2:   # spokes, so the van's remote motor turning it reads from below
+				box(Vector3(0, -0.025, 0), Vector3(0.17, 0.02, 0.025) if k == 0 else Vector3(0.025, 0.02, 0.17), Color(0.15, 0.15, 0.16), false, 0.0, vw)
+			vents.append(vw)
 			vent_info.append({"num": num, "shape": shape, "colour": cname, "pos": pos})
 	for p in [Vector3(1.5, 1.5, -2), Vector3(4, 1.5, 2.5), Vector3(6.5, 1.5, -1), Vector3(8.5, 1.5, 3), Vector3(5, 1.5, -3.5)]:
 		sprinklers.append(cyl(p, 0.03, 2.9, Color(0.6, 0.85, 1.0, 0.6)))
@@ -654,6 +657,10 @@ func _recolour(n: Node, part: String, col: Color) -> void:
 			var m: Material = c.get_surface_override_material(si)
 			if m is StandardMaterial3D:
 				(m as StandardMaterial3D).albedo_color = col
+
+## The van's remote valve motor turned vent i's valve wheel by rad (it spins by itself on the agent's side).
+func turn_valve(i: int, rad: float) -> void:
+	vents[i].rotate_y(-rad)
 
 ## The burst vent: water pours out of it (pour column 0 moves under that vent).
 func set_burst_vent(index: int) -> void:

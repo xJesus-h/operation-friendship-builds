@@ -116,7 +116,11 @@ func run(boot: Node) -> void:
 	var t: float = g.time_left
 	ok(not g.van_request("select", "ZZ-Z") and near(g.time_left, t - 3.0), "unknown valve: -3 s")
 	# valve is seized while its main is live
-	ok(g.drill == "" and g.van_request("select", g.door.leak_serial()) and not g.van_request("crank", PI), "solo: no valve practice (bot is the van); van selects the valve and drags the wheel")
+	ok(g.drill == "" and g.van_request("select", g.door.leak_serial()) and not g.van_request("crank", PI) and g.crank == 0.0 and "NO MOTOR LINK" in g.caption,
+		"solo: no valve practice; van selects the valve, but the wheel is refused until it patches into the motor")
+	ok(not g.van_request("patch", "ZZ-Z") and g.patched == "" and g.van_request("patch", g.door.leak_serial()) and g.snapshot()["patched"] == g.sel,
+		"host only accepts a patch into the selected valve's motor")
+	ok(not g.van_request("crank", PI), "patched in, van drags the wheel")
 	adv(1.0)
 	ok(g.crank == 0.0 and "WON'T BUDGE" in g.caption, "seized: crank does nothing while its main is live")
 	ok(g.van_request("main", vm) and not g.main_open[vm] and g.snapshot()["steps"][1][1], "van shuts the main (step 2 ticks)")
@@ -138,6 +142,8 @@ func run(boot: Node) -> void:
 	t = g.time_left
 	var lvl: float = g.water_level
 	g.van_request("select", g.door.serial_of(w1))
+	ok(g.patched == "", "selecting another valve drops the motor link")
+	g.van_request("patch", g.door.serial_of(w1))
 	g.van_request("crank", Game.CRANK_RAD)
 	adv(10.05)
 	var wp: Vector3 = g.world.vent_info[w1 - 1]["pos"]

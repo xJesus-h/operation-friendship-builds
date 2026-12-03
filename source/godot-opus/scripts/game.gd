@@ -74,10 +74,12 @@ const PRESS_START := 0.5
 const PRESS_RISE := 0.05     # per second, on the main that a shut main overflows into
 const PRESS_BLEED := 0.2     # per second while the agent holds that main's bleed tap
 const CRANK_RAD := TAU * 4.0  # radians of wheel drag (4 turns) to shut the seized valve
+const PATCH_PENALTY := 3.0   # van's trace line touched a security sweep
 const TEST_VALVE := "TEST"    # practice valve / breaker 0: first run only, clock stopped (drill)
 var main_open := [true, true, true]
 var pressure := [PRESS_START, PRESS_START, PRESS_START]
 var sel := ""                # the valve the van selected
+var patched := ""            # the valve whose remote motor the van has hacked into (trace game); the crank needs it
 var crank := 0.0
 var drill := ""              # "valve" / "breaker" while a first-run practice holds the clock
 var bleeding := -1           # main the agent is bleeding (-1 = none)
@@ -545,6 +547,7 @@ func select_valve(serial: String) -> bool:
 			set_caption("[PRACTICE FIRST — select TEST and turn the wheel]", 2.0)
 			return false
 		sel = serial
+		patched = ""
 		crank = 0.0
 		return true
 	if door.valve(serial) == 0:
@@ -552,6 +555,7 @@ func select_valve(serial: String) -> bool:
 		set_caption("[NO VALVE %s ON THIS MANIFOLD]  −0:03" % serial)
 		return false
 	sel = serial
+	patched = ""
 	crank = 0.0
 	return true
 
@@ -601,10 +605,17 @@ func _tick_vents(d: float) -> void:
 func crank_by(rad: float) -> bool:
 	if state != S.VENTS or sel == "" or rad <= 0.0:
 		return false
+	if patched != sel:
+		set_caption("[NO MOTOR LINK — the van has to patch in first]", 2.5)
+		return false
 	var n: int = 0 if sel == TEST_VALVE else door.valve(sel)
 	if n > 0 and main_open[DoorData.main_of(n - 1)]:
 		set_caption("[THE WHEEL WON'T BUDGE — ITS MAIN IS STILL LIVE]", 2.5)
 		return false
+	if n > 0:
+		world.turn_valve(n - 1, rad)
+		if not test_mode and int(crank * 16.0) != int((crank + rad / CRANK_RAD) * 16.0):
+			Audio.play_at("tick", world.vents[n - 1].global_position, -4.0, 0.15)   # the remote motor ratchets round
 	crank += rad / CRANK_RAD
 	if crank >= 1.0:
 		crank = 0.0
@@ -681,6 +692,7 @@ func flip_breaker(n: int) -> bool:
 func steps() -> Array:
 	if drill == "valve":
 		return [["Practice (clock paused) — Van: click the TEST valve", sel == TEST_VALVE],
+			["Van: trace the line to its motor, dodging the red sweeps", sel == TEST_VALVE and patched == sel],
 			["Van: drag the wheel round in circles", crank > 0.0]]
 	if drill == "breaker":
 		return [["Practice (clock paused) — Agent: walk to the breaker panel", near(World.POS_BREAKERS, 1.6)],
@@ -689,6 +701,7 @@ func steps() -> Array:
 		S.VENTS:
 			return [["Agent: read out the pouring pipe's code", sel != ""],
 				["Van: click that valve, then shut its main", main_open.has(false)],
+				["Van: trace the line to its motor", patched != ""],
 				["Agent: hold E under the bleed tap the van names", bled_ever],
 				["Van: spin the wheel until the valve closes", vent_shut]]
 		S.ELEVATOR:
@@ -1072,6 +1085,20 @@ func van_request(kind: String, arg = null) -> bool:
 			return toggle_main(int(arg))
 		"crank":
 			return crank_by(float(arg))
+		"patch":
+			# the van traced its line to the selected valve's motor (the dodge game runs on the van; the host gates the crank)
+			if state != S.VENTS or sel == "" or str(arg) != sel:
+				return false
+			patched = sel
+			set_caption("[A MOTOR WHIRS ON VALVE %s — THE VAN IS PATCHED IN]" % sel, 2.5)
+			return true
+		"patch_cut":
+			if state != S.VENTS or sel == "" or patched == sel:
+				return false
+			if drill == "":
+				time_left -= PATCH_PENALTY
+				log_van("Trace line cut by a security sweep. (−0:03)")
+			return true
 		"hold":
 			lift_hold = bool(arg)
 			return state == S.ELEVATOR and code_ok and not jammed
@@ -1111,7 +1138,7 @@ func log_van(t: String) -> void:
 ## What the van is sent ~10x a second: state + telemetry. Never agent_view.
 func snapshot() -> Dictionary:
 	return {"state": S.keys()[state], "t": time_left, "vent_shut": vent_shut, "wrong_vents": wrong_vents, "vent_bursts": vent_bursts,
-		"mains": main_open.duplicate(), "pressure": pressure.duplicate(), "sel": sel, "crank": crank, "drill": drill, "bleeding": bleeding,
+		"mains": main_open.duplicate(), "pressure": pressure.duplicate(), "sel": sel, "patched": patched, "crank": crank, "drill": drill, "bleeding": bleeding,
 		"steps": steps(), "meters": door.meters(), "trips": trips, "flips": flips,
 		"code_ok": code_ok, "side_open": side_open,
 		"lift_p": lift_p, "lift_hold": lift_hold, "lift_held": lift_held, "groans": groans,
