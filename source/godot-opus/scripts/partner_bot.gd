@@ -1,6 +1,6 @@
 extends RefCounted
 ## Scripted van partner (single-player stand-in). Text only. It is the ONLY thing that
-## reads DoorData.partner_view. Replace with the van player's screen / AI partner later.
+## reads DoorData.partner_view. Replace with the van player's screen / bot partner later.
 
 const DoorData := preload("res://scripts/door_data.gd")
 

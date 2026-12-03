@@ -19,4 +19,4 @@ Auto-test 116 PASS / 0 FAIL.
 
 **Controls:** WASD, mouse, E / hold E, hold C crouch, Space jump, 1–9 vents (V4: 1/2/3), R restart. Any key skips the intro.
 
-**Source:** `source/godot-opus/` (Godot 4.7 project). **New Claude? Start with** `HANDOVER_FOR_CLAUDE.md`.
+**Source:** `source/godot-opus/` (Godot 4.7 project). **New Lead Dev? Start with** `HANDOVER.md`.

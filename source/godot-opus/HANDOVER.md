@@ -1,12 +1,12 @@
-# Operation Friendship — handover for the next Claude (from Opus 5.5, 2 Dec 2026)
+# Operation Friendship — handover for the next Lead Dev (from Lead Dev, 2 Dec 2026)
 
 You are picking up **Mission 1 "Wake Up"** of Tyrone's game. This file is the whole picture: what the game
 is, where everything is, how to build and test it, what is done, what is next, and the rules. The longer
-running log of every pass is `HANDOVER_TO_OPUS.md` in the project folder (newest notes at the bottom).
+running log of every pass is `HANDOVER_LEAD_DEV.md` in the project folder (newest notes at the bottom).
 
 ## Who / rules (do not break)
 - **Tyrone** (goes by "Jesus", GitHub `xJesus-h`) is the owner. He relays messages to and from **Muse**
-  (another AI that reviews builds and makes simple Blender props). Do not contact Muse directly.
+  (another bot that reviews builds and makes simple Blender props). Do not contact Muse directly.
 - **Cheap first:** minimal tokens, free tools only, **no spending**, no paid assets (do not buy the paid
   versions of any asset pack).
 - Work autonomously; ask Tyrone before merges, deploys, payments. Say clearly what is DONE vs PLANNED.
@@ -18,8 +18,8 @@ running log of every pass is `HANDOVER_TO_OPUS.md` in the project folder (newest
 ## The game
 Two-player asymmetric co-op puzzle (Operation: Tango / Keep Talking style, our own design). Godot **4.7**,
 cel-shaded low-poly 3D, first-person field agent + a van operator on CCTV/computer (real second human,
-no AI voice). Six missions planned; **only Mission 1 is in scope.** Right now the operator is a scripted
-bot (`scripts/partner_bot.gd`) that only sees `partner_view` data; the real van player comes later.
+no bot voice). Six missions planned; **only Mission 1 is in scope.** Right now the operator is a scripted
+Bot (`scripts/partner_bot.gd`) that only sees `partner_view` data; the real van player comes later.
 
 Mission 1 flow (keep it): real-time intro → pinned under pipe (hold E) → **nine vents**, shut the burst
 one (keys 1–9) → elevator: side door, crawl/jump/shimmy route to the crowbar, hold E to jam → living door

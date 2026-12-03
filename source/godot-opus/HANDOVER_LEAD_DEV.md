@@ -1,5 +1,5 @@
-# Handover to Opus 5.5 — Mission 1 foundation
-**Opus account: Pro ([email removed]), NOT Team — switched 2 Dec 2026 at Tyrone's instruction.** Tyrone passes this handover to Opus himself; Muse does not contact Claude directly for Operation Friendship.
+# Handover to Lead Dev — Mission 1 foundation
+**Opus account: Pro ([email removed]), NOT Team — switched 2 Dec 2026 at Tyrone's instruction.** Tyrone passes this handover to Opus himself; Muse does not contact Lead Dev directly for Operation Friendship.
 
 State at handover: all four steps of `../fable-foundation-prompt.md` are built and the
 auto-test passes (67 checks) headless and in the exported Linux binary. Nothing is
@@ -81,7 +81,7 @@ Fixes, in priority order:
    (SubViewport texture or mesh decals) with the hands pressing them, then a second
    viewport/screen that shows `partner_view` — the first step toward two players.
 
-## Opus 5.5 session — 2 Dec 2026 (Pro account)
+## Lead Dev session — 2 Dec 2026 (Pro account)
 DONE (auto-test 77 PASS / 0 FAIL: Godot 4.3 headless, Godot 4.7 headless, and the exported 4.7 Linux binary):
 1. **Door call-outs fixed.** `partner_bot.door_call(step)` always names the symbol for the step you are ON
    (+ the one after). Step 1 keeps the brief's exact line; then "YES — N down! Next: X. Then Y.";
@@ -105,7 +105,7 @@ DONE (auto-test 77 PASS / 0 FAIL: Godot 4.3 headless, Godot 4.7 headless, and th
 NOT DONE / still open: nobody has played this build with a display yet (only screenshots under xvfb);
 the door decisions (15 vs 16 symbols, random sequence, mosaic needing the partner) wait for Tyrone.
 
-## Opus 5.5 — door + mosaic decisions (Tyrone: "go with those 3, make mosaic more co-op intensive")
+## Lead Dev — door + mosaic decisions (Tyrone: "go with those 3, make mosaic more co-op intensive")
 DONE (auto-test 82 PASS / 0 FAIL, 11 runs with random deals, Godot 4.7 + exported binary):
 1. **16 symbols, 4 x 4.** All 16 are on the door every run; nothing is benched. 3D door has 16 plates.
 2. **Random sequence per run** (6 distinct of 16). `SYMBOLS[id] = {name, decoy}`; `DoorData.call_text(id)`
@@ -121,7 +121,7 @@ DONE (auto-test 82 PASS / 0 FAIL, 11 runs with random deals, Godot 4.7 + exporte
    - Multiplayer note: piece_key's value is the picture-cell index; the van UI must show the part's
      picture/name only, never its position.
 
-## V3 — crowbar route: crouch / jump / shimmy (Opus 5.5, 2 Dec 2026)
+## V3 — crowbar route: crouch / jump / shimmy (Lead Dev, 2 Dec 2026)
 DONE — auto-test 103 PASS / 0 FAIL (82 V2 checks kept + 21 new), Godot 4.7 headless x5 + exported binary.
 - Route (all in `world.gd` consts): machinery room -> **crawl duct** `DUCT` (low ceiling under fallen
   pipes; walkable only crouched) -> **jump room** `JUMP_ROOM` with a hazard-striped fallen pipe
@@ -141,7 +141,7 @@ DONE — auto-test 103 PASS / 0 FAIL (82 V2 checks kept + 21 new), Godot 4.7 hea
 - Elevator jam, hack bar, groans, +30 s unchanged. Door, mosaic, vents, water untouched.
 - Dev tool: `-- --routeshots` (xvfb) saves build/shot_route_*.png.
 
-## V4 — intro cutscene + cutscene art style (Opus 5.5, 2 Dec 2026)
+## V4 — intro cutscene + cutscene art style (Lead Dev, 2 Dec 2026)
 DONE — auto-test 116 PASS / 0 FAIL (103 V3 + 13 new), Godot 4.7 headless x2 + exported Linux binary.
 Checked with a display (xvfb) in the exported build: video plays at boot; after it, PIPE state, 5:00
 clock starts, WAKE line.
@@ -171,7 +171,7 @@ clock starts, WAKE line.
 - Not done: the brief's "open a PR against the deploy branch" — there is no repo for this project
   and Tyrone's standing rule is no GitHub push without asking.
 
-## V5 pass 1 — pipe room matched to the cutscene's last frame (Opus 5.5, 2 Dec 2026)
+## V5 pass 1 — pipe room matched to the cutscene's last frame (Lead Dev, 2 Dec 2026)
 DONE — auto-test 116 PASS / 0 FAIL (Godot 4.7 headless + exported binary). Pipe room only; corridor and
 door are the next passes (Muse's order of work). Gameplay rules, timer, route, door, mosaic unchanged.
 - **Blender 5.3** (free) builds the props from `art/blender/build_props.py`
@@ -228,4 +228,4 @@ door are the next passes (Muse's order of work). Gameplay rules, timer, route, d
 - **V5g — corridor pass:** Blender `elevator_door` (frame, scuffed ribbed steel door panels = `elev_doors`,
   floor indicator housing, lit call buttons, hazard threshold, rust); corridor dressed with lockers,
   ammo crates, debris, wall pipes x2, cable trays x2, fuse box + alarm, painted signs. 120 PASS.
-  `HANDOVER_FOR_CLAUDE.md` written for the next Claude.
+  `HANDOVER.md` written for the next Lead Dev.
