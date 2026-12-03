@@ -69,19 +69,19 @@ func call_slot(slot: int) -> void:
 func objective() -> String:
 	match st():
 		"INTRO", "CUTSCENE", "PIPE":
-			return "AGENT IS PINNED — get ready: VENTS manifold"
+			return "He's pinned — get ready for the vents"
 		"VENTS":
 			if snap.get("drill", "") == "valve":
-				return "PRACTICE (clock stopped): select the TEST valve, drag the wheel round"
-			return "VALVE MANIFOLD (VENTS) — agent reads the pouring serial; shut its main, he bleeds, you crank"
+				return "Practice (clock paused): click the TEST valve, then spin the wheel"
+			return "VENTS — he reads you the pouring pipe's code. Shut its main, he bleeds it, you crank it closed"
 		"ELEVATOR":
 			if snap.get("drill", "") == "breaker":
-				return "PRACTICE (clock stopped): the agent flips the TEST breaker"
+				return "Practice (clock paused): he flips the TEST breaker"
 			if not snap.get("code_ok", false):
-				return "WIRING (HACK) — he calls the lamps, you plan the flips: LIFT full, PUMP empty"
-			return "HOLD THE LIFT BRAKE IN THE GREEN (HACK) while the agent crawls to the crowbar"
+				return "WIRING (HACK) — he reads you the lights, you tell him which breakers to flip"
+			return "Keep the lift brake in the green (HACK) while he crawls for the crowbar"
 		"DOOR_WALK":
-			return "AGENT HEADING FOR THE DOOR — open the DOOR screen"
+			return "He's heading for the door — open the DOOR tab"
 		"DOOR":
 			return "CALL THE 6-SYMBOL ORDER (DOOR) — his plates are twisted round"
 		"MOSAIC":

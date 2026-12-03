@@ -112,7 +112,7 @@ func run(boot: Node) -> void:
 		and g.door.agent_view["vents"].has("leak"), "van has the manifold (3 mains x 3 serials + bleed taps), only the agent knows the leak")
 	adv(4.5)
 	ok(g.hud.dialog_lbl.text == Bot.VENT_CALL, "solo bot asks for the serial of the pouring pipe")
-	ok(g.hud.steps_lbl.text.begins_with("○ Agent: read the POURING"), "tutorial step card on the agent HUD")
+	ok(g.hud.steps_lbl.text.begins_with("○ Agent: read out the pouring"), "tutorial step card on the agent HUD")
 	var leak: int = g.vent_correct
 	var vm: int = DoorData.main_of(leak - 1)
 	var vo: int = Game.overflow_of(vm)
@@ -183,7 +183,7 @@ func run(boot: Node) -> void:
 	t = g.time_left
 	adv(1.0)
 	ok(g.drill == "breaker" and near(g.time_left, t) and g.hud.prompt_lbl.text.begins_with("0 — flip the TEST breaker")
-		and g.hud.steps_lbl.text.begins_with("✓ PRACTICE"), "first run: TEST breaker practice, clock stopped")
+		and g.hud.steps_lbl.text.begins_with("✓ Practice"), "first run: TEST breaker practice, clock stopped")
 	ok(not g.flip_breaker(1) and g.flips == 0, "real breakers wait for the practice")
 	key(KEY_0)
 	ok(g.drill == "" and Game.practiced.has("drill_breaker") and "CLOCK RUNNING" in g.caption, "agent flips TEST (0): practice done, clock runs")

@@ -69,7 +69,7 @@ func _one_run(boot: Node, seed_value: int) -> void:
 		"VENTS: manifold with 9 valves, 3 mains, tutorial step card")
 	t0_check_digit_ignored()
 	# first run: practice valve before the clock (the van is human; the scripted agent needs no practice)
-	ok(v.snap["drill"] == "valve" and ui.test_btn.visible and ui.vent_steps.text.begins_with("○ PRACTICE"), "practice valve card + TEST valve before the clock")
+	ok(v.snap["drill"] == "valve" and ui.test_btn.visible and ui.vent_steps.text.begins_with("○ Practice"), "practice valve card + TEST valve before the clock")
 	var tp: float = v.time_left()
 	ui.test_btn.pressed.emit()
 	drag(-PI)     # anticlockwise does nothing
@@ -104,7 +104,7 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	for i in 8:
 		lamps.append(rt.contains("%d ON" % (i + 1)))
 	ok(lamps == h.door.agent_view["lift"]["lamps"], "agent reads the 8 lamps on the radio")
-	ok(ui.meter_lbl.text.begins_with("LIFT ") and ui.hack_steps.text != "", "HACK: bus meters + tutorial steps")
+	ok(ui.meter_lbl.text.begins_with("Lift ") and ui.hack_steps.text != "", "HACK: bus meters + tutorial steps")
 	for i in Bot.plan(v.view, lamps):
 		v.request("call", {"kind": "flip", "value": i + 1})
 		adv(1.3)
