@@ -154,6 +154,7 @@ var route_shimmied := false
 var route_said := {}
 var water_level := WATER_START
 var breath := 1.0
+var e_spent := false           # the E hold that lifted the pipe: no bleed until E is let go
 var water_warned := false
 
 func _ready() -> void:
@@ -245,11 +246,16 @@ func _unhandled_input(ev: InputEvent) -> void:
 					flip_breaker(int(ev.keycode) - KEY_1 + 1)
 				else:
 					read_vent(int(ev.keycode) - KEY_1 + 1)
+			KEY_TAB:
+				if state == S.DOOR:
+					hud.door_panel.visible = not hud.door_panel.visible   # close-up off = work the 3D lock by hand
 			KEY_ESCAPE:
 				_mouse(false)
 	elif ev is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		player.rotation.y -= ev.relative.x * 0.0025
 		cam.rotation.x = clamp(cam.rotation.x - ev.relative.y * 0.0025, -1.3, 1.3)
+	elif ev is InputEventMouseButton and ev.pressed and state == S.DOOR:
+		click_lock(ev.button_index, ev.position)
 	elif ev is InputEventMouseButton and ev.pressed and not _overlay():
 		_mouse(true)
 
@@ -380,6 +386,7 @@ func _do(id: String) -> void:
 	match id:
 		"pipe":
 			pipe_lifted = true
+			e_spent = true
 			_set_state(S.VENTS)
 			objective = "FIND THE POURING PIPE — READ ITS SERIAL TO THE VAN"
 			_start_drill("valve")
@@ -415,7 +422,7 @@ func _do(id: String) -> void:
 			objective = "GET TO THE DOOR"
 		"touch":
 			_set_state(S.DOOR)
-			objective = "TURN THE 4 DIALS TO THE VAN'S SYMBOLS, THEN PULL THE LEVER (4 SYNCS)"
+			objective = "TURN THE 4 DIALS TO THE VAN'S SYMBOLS, THEN PULL THE LEVER (4 SYNCS)\nTAB: HANDS ON THE LOCK (CLICK A DIAL / RIGHT-CLICK BACK / CLICK THE LEVER)"
 			hud.door_panel.show_dials(door_step, dial_pos)
 			_mouse(false)
 
@@ -575,11 +582,11 @@ static func overflow_of(m: int) -> int:
 func _tick_vents(d: float) -> void:
 	var v := vent_under()
 	var b := -1
-	if in_e and v >= 0:
+	if in_e and not e_spent and v >= 0:
 		var m := DoorData.main_of(v)
 		if main_open[m] and door.serial_of(v + 1) == door.partner_view["vents"]["bleed"][m]:
 			b = m
-	if in_e and v >= 0 and b != bleeding:
+	if in_e and not e_spent and v >= 0 and b != bleeding:
 		if b >= 0:
 			set_caption("[HISS — BLEEDING MAIN %s]" % "ABC"[b], 2.0)
 		else:
@@ -738,6 +745,19 @@ func solve_dials() -> void:
 		while dial_pos[i] != want[i]:
 			turn_dial(i, 1)
 
+## Agent clicks the 3D ring lock (cursor, or crosshair when captured): left = dial one wedge on,
+## right = one back, the lever = pull. Same host rules as the close-up's buttons.
+func click_lock(button: int, at: Vector2) -> void:
+	if button != MOUSE_BUTTON_LEFT and button != MOUSE_BUTTON_RIGHT:
+		return
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		at = get_viewport().get_visible_rect().size / 2.0
+	var hit: int = world.ring_lock_pick(cam.project_ray_origin(at), cam.project_ray_normal(at))
+	if hit == DoorData.DIALS:
+		pull_sync()
+	elif hit >= 0:
+		turn_dial(hit, 1 if button == MOUSE_BUTTON_LEFT else -1)
+
 ## Agent pulls the lever: the host checks all 4 dials against this round's targets.
 func pull_sync() -> void:
 	if state != S.DOOR or door_open:
@@ -891,6 +911,7 @@ func _tick_play(d: float) -> void:
 			player.position = Vector3(nx, player.position.y, nz)
 	_tick_route()
 	# hold-E interactions
+	e_spent = e_spent and in_e
 	var pr := prompt()
 	var need: float = pr.get("hold", 0.0)
 	if need > 0.0 and in_e:

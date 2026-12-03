@@ -593,6 +593,20 @@ func spin_dials() -> void:
 	for i in dial_ang.size():
 		dial_ang[i] += TAU * 2.0
 
+## What a ray hits on the ring lock: dial 0-3, 4 = the lever, -1 = nothing (nearest hit wins).
+func ring_lock_pick(from: Vector3, dir: Vector3) -> int:
+	var to := from + dir.normalized() * 6.0
+	var spots: Array = dials.map(func(d): return [d.global_position, 0.24])
+	spots.append([lever.to_global(Vector3(-0.15, 0.12, 0)), 0.16])
+	var best := -1
+	var best_d := INF
+	for i in spots.size():
+		var hit := Geometry3D.segment_intersects_sphere(from, to, spots[i][0], spots[i][1])
+		if hit.size() > 0 and from.distance_to(hit[0]) < best_d:
+			best_d = from.distance_to(hit[0])
+			best = i
+	return best
+
 ## Per frame: ease dials to their wedge, light the syncs, ease the lever back.
 func animate_dials(pos: Array, syncs: int, open: bool, k: float) -> void:
 	for i in dials.size():
