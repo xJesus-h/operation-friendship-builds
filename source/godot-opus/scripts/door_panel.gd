@@ -88,7 +88,7 @@ func setup(view: Dictionary) -> void:
 		@warning_ignore("integer_division")
 		b.position = Vector2(380 + (p % 3) * (PZ + 6), (p / 3) * (PZ + 6))
 		b.pressed.connect(_on_piece.bind(p))
-		_face(b, tray[p], -1, "", PZ)
+		_face(b, tray[p], -1, PZ)
 		var l := Label.new()
 		l.text = DoorData.PIECE_NAMES[p]
 		l.position = Vector2(4, 0)
@@ -116,11 +116,10 @@ func _flat(bg: Color, border: Color) -> StyleBoxFlat:
 	sb.set_border_width_all(3)
 	return sb
 
-func _face(b: Button, sym: String, cell: int, glyph := "", sz := C) -> Control:
+func _face(b: Button, sym: String, cell: int, sz := C) -> Control:
 	var s := Plate.new()
 	s.sym_id = sym
 	s.cell = cell
-	s.glyph = glyph
 	s.size = Vector2(sz, sz)
 	s.clip_contents = true
 	s.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -18,12 +18,9 @@ var cell := -1
 var hole := false       # empty frame socket (agent side, until the piece is in)
 var key_glyph := ""     # van side: the glyph that belongs in this cell
 var done := false       # van side: the agent has filled this hole
-var glyph := ""
 
 func _draw() -> void:
-	if glyph != "":
-		draw_glyph(self, glyph, size / 2.0, min(size.x, size.y) * 0.32)
-	elif cell >= 0:
+	if cell >= 0:
 		if hole:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.07, 0.06))
 			draw_rect(Rect2(Vector2(5, 5), size - Vector2(10, 10)), Color(0.3, 0.27, 0.22), false, 2.0)
@@ -75,46 +72,6 @@ static func draw_symbol(c: CanvasItem, id: String, o: Vector2, r: float) -> void
 		_ring(c, o + Vector2(0, 0.15 * r), r * 0.95, r * 0.26, w)
 		for k in [-0.5, 0.0, 0.5]:
 			c.draw_circle(o + Vector2(k * r, 0.17 * r), r * 0.08, Color(1, 0.9, 0.2))
-
-## Mosaic piece backs: coloured shapes, in same-colour lookalike pairs.
-static func draw_glyph(c: CanvasItem, id: String, o: Vector2, r: float) -> void:
-	var col: Color = {"red": Color(0.9, 0.2, 0.2), "blue": Color(0.2, 0.45, 0.95), "green": Color(0.2, 0.7, 0.3),
-		"yellow": Color(0.95, 0.8, 0.1), "purple": Color(0.6, 0.3, 0.8)}[id.get_slice("_", 1)]
-	var w := r * 0.18
-	match id.get_slice("_", 0):
-		"tri":
-			c.draw_colored_polygon(PackedVector2Array([o + Vector2(0, -r), o + Vector2(r, r * 0.8), o + Vector2(-r, r * 0.8)]), col)
-		"dia":
-			c.draw_colored_polygon(PackedVector2Array([o + Vector2(0, -r), o + Vector2(r * 0.7, 0), o + Vector2(0, r), o + Vector2(-r * 0.7, 0)]), col)
-		"circle":
-			c.draw_circle(o, r, col)
-		"ring":
-			c.draw_arc(o, r * 0.85, 0, TAU, 32, col, w * 1.3)
-		"square":
-			c.draw_rect(Rect2(o - Vector2(r, r) * 0.85, Vector2(r, r) * 1.7), col)
-		"cross":
-			c.draw_rect(Rect2(o - Vector2(r, r * 0.3), Vector2(r * 2, r * 0.6)), col)
-			c.draw_rect(Rect2(o - Vector2(r * 0.3, r), Vector2(r * 0.6, r * 2)), col)
-		"star":
-			var pts := PackedVector2Array()
-			for i in 10:
-				var a := -PI / 2 + i * PI / 5
-				pts.append(o + Vector2(cos(a), sin(a)) * (r if i % 2 == 0 else r * 0.42))
-			c.draw_colored_polygon(pts, col)
-		"arrow":
-			c.draw_colored_polygon(PackedVector2Array([o + Vector2(0, -r), o + Vector2(r, 0), o + Vector2(r * 0.35, 0),
-				o + Vector2(r * 0.35, r), o + Vector2(-r * 0.35, r), o + Vector2(-r * 0.35, 0), o + Vector2(-r, 0)]), col)
-		"wave":
-			var pts := PackedVector2Array()
-			for i in 25:
-				var t := i / 24.0
-				pts.append(o + Vector2((t * 2 - 1) * r, sin(t * TAU * 1.5) * r * 0.4))
-			c.draw_polyline(pts, col, w)
-		"zig":
-			var pts := PackedVector2Array()
-			for i in 6:
-				pts.append(o + Vector2((i / 5.0 * 2 - 1) * r, (-0.4 if i % 2 == 0 else 0.4) * r))
-			c.draw_polyline(pts, col, w)
 
 ## The 8 mosaic pictures (one per run), 440 x 330, cut into 4 x 3 cells of 110.
 const PIC_BG := [Color(0.78, 0.7, 0.5), Color(0.2, 0.22, 0.4), Color(0.55, 0.72, 0.6), Color(0.32, 0.2, 0.34),
