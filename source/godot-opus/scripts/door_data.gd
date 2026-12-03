@@ -6,7 +6,7 @@ extends RefCounted
 ## word decides anything. The van client is only ever sent partner_view.
 ##
 ##   WATER     agent: which of the 9 pipes is pouring + the serial stencilled on each
-##             van:   serials per MAIN + each main's bleed tap; selects the valve, shuts its main, cranks
+##             van:   the 9 serials laid out like the room; picks the valve, traces into its motor, cranks
 ##   ELEVATOR  agent: 8 breaker lamps (ON/off) he flips; the floor sign is decoration
 ##             van:   bus per breaker (L/P/F) + 2 jumpers, sees only meters(); goal: LIFT all on, PUMP all off
 ##   DOOR      agent: the ring lock, 4 dials x 5 of the 20 dealt symbols (pool of 40, 5 families), turning
@@ -173,17 +173,7 @@ func _deal_vents(rng: RandomNumberGenerator, burst: int) -> void:
 			serials.append(s)
 	var b: int = (burst - 1) if burst > 0 else rng.randi() % VENT_COUNT
 	agent_view["vents"] = {"serials": serials, "leak": b}
-	var mains: Array = []
-	var bleed: Array = []
-	for m in 3:
-		mains.append(serials.slice(m * 3, m * 3 + 3))
-		bleed.append(serials[m * 3 + rng.randi() % 3])
-	partner_view["vents"] = {"mains": mains, "bleed": bleed}      # one random bleed tap per main
-
-## Vent index i (0-8) hangs off main i/3 (= world duct column).
-static func main_of(i: int) -> int:
-	@warning_ignore("integer_division")
-	return i / 3
+	partner_view["vents"] = {"pipes": serials.duplicate()}      # room order, no leak
 
 ## Host rule: is vent n (1-9, the agent's key) the leaking one?
 func check_vent(n: int) -> bool:

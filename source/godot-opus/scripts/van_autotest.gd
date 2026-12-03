@@ -44,7 +44,7 @@ func run(boot: Node) -> void:
 
 func _one_run(boot: Node, seed_value: int) -> void:
 	print("--- seed %d" % seed_value)
-	Game.practiced = {"burst": true, "trip": true}     # full penalties: practice is tested in autotest
+	Game.practiced = {"trip": true}     # full penalties: practice is tested in autotest
 	boot.restart_van(seed_value, false)
 	await get_tree().process_frame
 	h = boot.solo_game
@@ -65,8 +65,7 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	# ---- PIPE -> VENTS
 	adv(3.5)
 	ok(h.state == S.VENTS and v.st() == "VENTS" and h.pipe_lifted, "scripted agent lifts the pipe; van sees VENTS")
-	ok(ui.valve_btns.size() == 9 and ui.main_btns.size() == 3 and ui.vent_steps.text != "",
-		"VENTS: manifold with 9 valves, 3 mains, tutorial step card")
+	ok(ui.valve_btns.size() == 9 and ui.vent_steps.text != "", "VENTS: 9 pipes to click, tutorial step card")
 	t0_check_digit_ignored()
 	# first run: practice valve before the clock (the van is human; the scripted agent needs no practice)
 	ok(v.snap["drill"] == "valve" and ui.test_btn.visible and ui.vent_steps.text.begins_with("○ Practice"), "practice valve card + TEST valve before the clock")
@@ -91,15 +90,11 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	adv(0.1)
 	ok(h.drill == "" and not ui.test_btn.visible and h.sel == "" and near(v.time_left(), tp - 0.1), "4 turns of the wheel: practice done, clock runs")
 	var leak_s: String = h.door.leak_serial()
-	ok(("Serial on it: %s" % leak_s) in radio(), "agent radios the pouring pipe's serial")
-	var m: int = DoorData.main_of(h.vent_correct - 1)
-	var o: int = Game.overflow_of(m)
-	v.request("call", {"kind": "bleed", "value": v.view["vents"]["bleed"][o]})     # van: "bleed tap on main o"
-	adv(1.5)
+	ok(("Code on it: %s" % leak_s) in radio(), "agent radios the pouring pipe's code")
+	ok(ui.vent_steps.text.begins_with("○ Agent: read the pouring") and ui.vent_steps.text.ends_with("(step 1 of 4)"), "van step card: 4 steps")
 	ui.valve_btns[leak_s].pressed.emit()
-	ui.main_btns[m].pressed.emit()
 	adv(0.1)
-	ok(h.sel == leak_s and not h.main_open[m] and h.bleeding == o, "van selects the valve + shuts its main; agent bleeds the overflow main")
+	ok(h.sel == leak_s and ui.tracer.visible and ui.vent_steps.text.ends_with("(step 3 of 4)"), "van clicks the pipe: trace board, step 3 of 4")
 	var tc: float = v.time_left()
 	trace([Vector2(50, 129), Vector2(101, 129)])
 	adv(0.1)
@@ -107,14 +102,16 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	trace(ui.tracer.SAFE.slice(1))
 	adv(0.1)
 	ok(h.patched == leak_s, "van patches into the pouring pipe's valve motor")
+	adv(0.1)
+	ok(h.bracing and v.snap["bracing"] and ui.vent_status.text.begins_with("He's holding"), "scripted agent braces that pipe's wheel; van sees it")
 	var t0: float = v.time_left()
 	drag(Game.CRANK_RAD * 0.5)
 	adv(0.1)
 	ok(near(h.crank, 0.5) and absf(ui.crank_wheel.angle - Game.CRANK_RAD * 0.5) < 0.4, "half the turns: valve half shut, the wheel turns with it")
 	drag(Game.CRANK_RAD * 0.5 + 0.3)
 	adv(0.1)
-	ok(h.vent_shut and v.st() == "ELEVATOR" and near(v.time_left(), t0 - 0.2 + 30.0) and h.vent_bursts == 0,
-		"van drags the CRANK wheel round: seized valve turns, +0:30, no burst, lift beat")
+	ok(h.vent_shut and v.st() == "ELEVATOR" and near(v.time_left(), t0 - 0.2 + 30.0) and h.wrong_vents == 0,
+		"van drags the CRANK wheel round: valve turns, +0:30, no wrong pipe, lift beat")
 
 	# ---- HACK: agent reads the lamps, van has the wiring, agent flips what the van says
 	adv(0.2)

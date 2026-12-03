@@ -343,24 +343,29 @@ func _minishots() -> void:
 	game.van_request("crank", Game.CRANK_RAD)
 	var leak: int = game.vent_correct
 	game.van_request("select", game.door.leak_serial())
-	game.van_request("main", Game.DoorData.main_of(leak - 1))
 	game.tick(0.1)
 	ui.show_screen("VENTS")
 	await _snap("mini_van_vents_trace")
 	game.van_request("patch", game.door.leak_serial())
+	var vp: Vector3 = game.world.vent_info[leak - 1]["pos"]
+	game.player.position = Vector3(vp.x, 0, vp.z)      # agent braces the wheel
+	game.in_e = true
+	game.tick(0.1)
 	game.van_request("crank", Game.CRANK_RAD * 0.4)
 	game.tick(0.1)
 	ui.show_screen("VENTS")
 	await _snap("mini_van_vents_crank")
 	layer.visible = false
-	var vp: Vector3 = game.world.vent_info[leak - 1]["pos"]
 	game.player.position = Vector3(vp.x - 2.6, 0, vp.z + 0.4)
 	game.hands.visible = false
 	game.hud.dialog_lbl.text = ""   # shot skips the intro; clear its leftover wake line
 	game.tick(0.1)
 	game.cam.look_at(vp + Vector3(0, -0.5, 0))
 	await _snap("mini_agent_vents")
+	game.player.position = Vector3(vp.x, 0, vp.z)
+	game.tick(0.1)
 	game.van_request("crank", Game.CRANK_RAD)     # valve shut -> lift beat, TEST breaker practice
+	game.in_e = false
 	game.player.position = World.POS_BREAKERS + Vector3(0.3, 0, 0.6)
 	game.tick(0.1)
 	game.cam.look_at(Vector3(11.75, 1.45, -1.97))
@@ -381,10 +386,7 @@ func _doorshots() -> void:
 	game.van_request("select", Game.TEST_VALVE)   # first-run practice valve, then the real one
 	game.van_request("patch", Game.TEST_VALVE)
 	game.van_request("crank", Game.CRANK_RAD)
-	game.van_request("select", game.door.leak_serial())
-	game.van_request("patch", game.door.leak_serial())
-	game.van_request("main", Game.DoorData.main_of(game.vent_correct - 1))
-	game.van_request("crank", Game.CRANK_RAD)
+	game.press_vent(game.vent_correct)
 	for i in 30:
 		game.tick(0.05)
 	game.set_process(false)

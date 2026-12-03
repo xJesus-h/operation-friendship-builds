@@ -18,7 +18,6 @@ var route_t := 0.0
 var stuck_said := false
 var piece := -1
 var placed := {}
-var bleed := -1                   # vent index the van told us to bleed
 var last_lamps := ""
 var set_round := -1
 var set_dials := {}          # dials set from the van's calls this round
@@ -49,12 +48,13 @@ func tick(d: float) -> void:
 			g.in_e = true
 		S.VENTS:
 			var leak: int = av["vents"]["leak"]
-			_once("vents", "Pipe %d is pouring! Serial on it: %s." % [leak + 1, av["vents"]["serials"][leak]])
-			g.in_e = bleed >= 0
-			if bleed >= 0:
-				var vp: Vector3 = g.world.vent_info[bleed]["pos"]
+			_once("vents", "Pipe %d is pouring! Code on it: %s." % [leak + 1, av["vents"]["serials"][leak]])
+			# the van patched into a motor = "I'm on X, brace it" (solo VAN has no voice): hold E on that wheel
+			var bi: int = av["vents"]["serials"].find(g.patched)
+			g.in_e = bi >= 0
+			if bi >= 0:
+				var vp: Vector3 = g.world.vent_info[bi]["pos"]
 				g.player.position = Vector3(vp.x, 0, vp.z)
-			_answer("bleed")
 		S.ELEVATOR:
 			g.in_e = false
 			if not g.code_ok:
@@ -85,7 +85,7 @@ func tick(d: float) -> void:
 						break
 				radio("Piece %s: %s. Where does it go?" % [DoorData.PIECE_NAMES[piece], DoorData.SYMBOLS[av["tray"][piece]]["name"]])
 			_answer("slot")
-	heard = heard.filter(func(a): return a.get("kind", "") in ["bleed", "flip", "plate", "slot"])
+	heard = heard.filter(func(a): return a.get("kind", "") in ["flip", "plate", "slot"])
 
 ## Act on the van's calls for the current beat (one per reaction time).
 func _answer(kind: String) -> void:
@@ -97,12 +97,6 @@ func _answer(kind: String) -> void:
 		return
 	wait = REACT
 	match kind:
-		"bleed":
-			bleed = av["vents"]["serials"].find(a["value"])
-			if bleed < 0:
-				radio("There's no %s on any vent in here." % a["value"])
-			else:
-				radio("Under %s — bleeding it!" % a["value"])
 		"flip":
 			g.flip_breaker(int(a["value"]))
 		"plate":

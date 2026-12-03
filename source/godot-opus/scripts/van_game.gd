@@ -49,12 +49,9 @@ func hold(on: bool) -> void:
 func ping() -> void:
 	request("ping")
 
-## VENTS: pick the valve the agent read out, toggle a main, drag the crank wheel. The host judges it all.
+## VENTS: pick the valve the agent read out, trace into its motor, drag the crank wheel. The host judges it all.
 func select(serial: String) -> void:
 	request("select", serial)
-
-func main(m: int) -> void:
-	request("main", m)
 
 func crank(rad: float) -> void:
 	request("crank", rad)
@@ -79,8 +76,8 @@ func objective() -> String:
 			return "He's pinned. Get ready for the vents"
 		"VENTS":
 			if snap.get("drill", "") == "valve":
-				return "Practice, clock paused: pick TEST, trace the line, turn the wheel"
-			return "VENTS: he reads you the pouring pipe's code. Shut it off from the van"
+				return "Practice, clock paused: click TEST, drag the line, turn the wheel"
+			return "VENTS: get the pouring pipe's code from him, click it, then shut it"
 		"ELEVATOR":
 			if snap.get("drill", "") == "breaker":
 				return "Practice, clock paused: he flips the TEST breaker"
