@@ -12,9 +12,9 @@ const WAKE := "Hey — HEY! Open your eyes! Can you hear me? You're pinned and t
 const WATER_PINNED := "It's at your chin — LIFT that pipe! Hold it, push, NOW!"
 const PIPE := "You're out — good, GOOD. Nine vents over you, one of them is pouring. Tell me which and I'll trace its line!"
 const VENT_CALL := "Which vent is pouring? Call me its number — press 1-9."
-const HANDLE := "Vent %d… following its pipe on my map… it runs to the %s handle. Right-hand wall — HOLD E on it!"
-const PUMPS := "Flow's cut, but the line's spiking! I'm on the pumps — watch those needles, I'll ease them in."
-const PUMPS_HOLD := "Hold it… hold it… all three in the green…"
+const HANDLE := "Vent %d… tracing its pipe on my map… it runs to the %s handle. Right-hand wall — HOLD E on it!"
+const PUMPS := "Flow's cut, but the line's spiking! I'm dragging the pumps — watch the needles: high, low or green?"
+const PUMPS_HOLD := "Hold it… hold it… all three needles in the green…"
 const WATER_STANDING := "It's up to your chest! Which vent — GO!"
 const VENT_WRONG := "That wasn't it — wrong handle, another vent's blown! Check the number, call it again!"
 const VENT_RIGHT := "THAT'S it — water's stopping! Don't celebrate. Corridor. MOVE."
@@ -82,7 +82,7 @@ func tick(g, d: float) -> void:
 		holding = false
 		g.van_request("hold", false)
 
-## Flow cut: the bot eases each pump by what the agent would call for its gauge (high / low / green).
+## Flow cut: the bot drags each pump by what the agent would call for its needle (high / low / green).
 ## shortcut: reads g.gauge_word() as the solo agent's voice; it can't tell a pump's direction, so it learns it
 ## at the end stops (a pump pushed to 0 or 1 without reaching green runs the other way next).
 func _ease_pumps(g, d: float) -> void:

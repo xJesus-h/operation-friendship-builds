@@ -872,7 +872,7 @@ const BANK_Z := 4.98                               # wall face; the bank faces t
 const HANDLE_XS := [5.25, 4.75, 4.25, 3.75, 3.25, 2.75]    # left to right as he faces the wall (+z): x falls
 const HANDLE_Y := 1.15
 const GAUGE_XS := [5.0, 4.0, 3.0]
-const GAUGE_Y := 2.05
+const GAUGE_Y := 1.85
 const HANDLE_COLS := [Color(0.86, 0.17, 0.13), Color(0.97, 0.64, 0.08), Color(0.2, 0.7, 0.3),
 	Color(0.18, 0.44, 0.92), Color(0.58, 0.3, 0.85), Color(0.97, 0.45, 0.72)]
 const GREEN_LO := 0.42
@@ -928,11 +928,11 @@ func valve_bank(names: Array) -> void:
 		var hub := cyl(Vector3(0, 0, 0.04), 0.035, 0.05, Color(0.2, 0.2, 0.21), true, turn)
 		hub.rotation.x = PI / 2
 		handles.append(turn)
-		var tag := _on_wall(x, HANDLE_Y - 0.33, 0.035)          # painted name tag: never colour alone
-		box(Vector3.ZERO, Vector3(0.42, 0.17, 0.02), Color(0.86, 0.82, 0.7), true, 0.0, tag)
-		box(Vector3(0, 0.07, 0.012), Vector3(0.42, 0.03, 0.005), col, false, 0.0, tag)
+		var tag := _on_wall(x, HANDLE_Y + 0.3, 0.17)            # painted name tag over the handle, in front of its pipe: never colour alone
+		box(Vector3.ZERO, Vector3(0.44, 0.2, 0.02), Color(0.86, 0.82, 0.7), true, 0.0, tag)
+		box(Vector3(0, 0.085, 0.012), Vector3(0.44, 0.03, 0.005), col, false, 0.0, tag)
 		var l := label("%s\n%s" % [String(names[i][0]).to_upper(), String(names[i][1]).to_upper()], Vector3(0, -0.012, 0.015), 0.0, Color(0.08, 0.08, 0.08), 26, tag)
-		l.pixel_size = 0.0035
+		l.pixel_size = 0.0027
 		l.line_spacing = -6
 	for g in GAUGE_XS.size():
 		var root := _on_wall(GAUGE_XS[g], GAUGE_Y, 0.2)

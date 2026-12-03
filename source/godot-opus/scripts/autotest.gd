@@ -201,7 +201,7 @@ func run(boot: Node) -> void:
 	t = g.time_left
 	adv(1.0)
 	ok(g.drill == "breaker" and near(g.time_left, t) and g.hud.prompt_lbl.text.begins_with("0 — flip the TEST breaker")
-		and g.hud.steps_lbl.text.begins_with("✓ Practice"), "first run: TEST breaker practice, clock stopped")
+		and g.hud.steps_lbl.text.begins_with("○ Agent: press 0 to flip the TEST breaker"), "first run: TEST breaker practice, clock stopped")
 	ok(not g.flip_breaker(1) and g.flips == 0, "real breakers wait for the practice")
 	key(KEY_0)
 	ok(g.drill == "" and Game.practiced.has("drill_breaker") and "CLOCK RUNNING" in g.caption, "agent flips TEST (0): practice done, clock runs")

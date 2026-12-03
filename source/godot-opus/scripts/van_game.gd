@@ -69,10 +69,10 @@ func objective() -> String:
 			return "He's pinned. Get ready for the vents"
 		"VENTS":
 			if snap.get("drill", "") == "vents":
-				return "Practice, clock paused: trace TEST to its handle, then slide pump 1"
+				return "VENTS practice (clock paused)"
 			if snap.get("handle_ok", false):
-				return "VENTS: drag the pumps while he calls the needles"
-			return "VENTS: he names the pouring vent, you trace its pipe to a handle"
+				return "VENTS: seal the line"
+			return "VENTS: stop the pour"
 		"ELEVATOR":
 			if snap.get("drill", "") == "breaker":
 				return "Practice, clock paused: he flips the TEST breaker"

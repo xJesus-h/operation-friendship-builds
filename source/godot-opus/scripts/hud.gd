@@ -50,7 +50,7 @@ func build() -> void:
 	ring.position = Vector2(640, 360)
 	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(ring)
-	prompt_lbl = _lbl(Rect2(340, 548, 600, 36), 26, HORIZONTAL_ALIGNMENT_CENTER)
+	prompt_lbl = _lbl(Rect2(190, 556, 900, 36), 26, HORIZONTAL_ALIGNMENT_CENTER)
 	tag_lbl = _lbl(Rect2(30, 600, 300, 26), 18, HORIZONTAL_ALIGNMENT_LEFT, Color(0.5, 1, 0.9))
 	tag_lbl.text = "CCTV — VAN"
 	dialog_lbl = _lbl(Rect2(30, 628, 1220, 84), 24, HORIZONTAL_ALIGNMENT_LEFT)
@@ -94,12 +94,15 @@ func _lbl(r: Rect2, fs: int, align: int, col := Color.WHITE) -> Label:
 	add_child(l)
 	return l
 
-## Tutorial step card: [[text, done], ...]; done steps get a tick.
+## Tutorial step card: [[text, done], ...]; only the step to do now (like the van's), with how far along.
 func set_steps(steps: Array) -> void:
-	var a: Array = []
-	for s in steps:
-		a.append(("✓ " if s[1] else "○ ") + s[0])
-	steps_lbl.text = "\n".join(a)
+	steps_lbl.text = ""
+	for i in steps.size():
+		if not steps[i][1]:
+			steps_lbl.text = "○ %s  (%d of %d)" % [steps[i][0], i + 1, steps.size()]
+			return
+	if not steps.is_empty():
+		steps_lbl.text = "✓ " + steps[-1][0]
 
 func set_hack(text: String, value: float, on: bool) -> void:
 	hack_lbl.visible = on

@@ -105,6 +105,8 @@ func _answer(kind: String) -> void:
 	wait = REACT
 	match kind:
 		"handle":
+			if int(a["value"]) < 0 or int(a["value"]) >= World.HANDLE_XS.size():
+				return
 			turning = int(a["value"])
 			g.player.position = Vector3(World.HANDLE_XS[turning], 0, World.BANK_Z - 0.6)
 			g.e_spent = false
@@ -133,7 +135,7 @@ func _answer(kind: String) -> void:
 			else:
 				radio("Spat it back out! Wrong hole.")
 
-## Flow cut: read the gauges out whenever the picture changes ("1 HIGH, 2 low, 3 green").
+## Flow cut: call the needles out whenever the picture changes ("1 HIGH, 2 low, 3 green").
 func _gauges(d: float) -> void:
 	gauge_t += d
 	var a: Array = []
@@ -141,7 +143,7 @@ func _gauges(d: float) -> void:
 		if g.drill == "" or i == 0:
 			var w: String = g.gauge_word(i)
 			a.append("%d %s" % [i + 1, w.to_upper() if w != "green" else w])
-	var t := "Gauges: " + ", ".join(a)
+	var t := "Needles: " + ", ".join(a)
 	if t != gauges_said and gauge_t >= REACT:
 		gauges_said = t
 		gauge_t = 0.0

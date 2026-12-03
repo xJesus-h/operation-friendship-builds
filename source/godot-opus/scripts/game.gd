@@ -302,7 +302,7 @@ func prompt() -> Dictionary:
 			if h >= 0 and not handle_ok:
 				return {"id": "handle", "text": "Hold E — turn the %s handle" % DoorData.handle_name(h), "hold": HANDLE_HOLD}
 			if handle_ok:
-				return {"id": "", "text": "Call each gauge to the van: high, low or green" if coop else "Watch the gauges — the van is easing the pumps", "hold": 0.0}
+				return {"id": "", "text": "Call each needle to the van: high / low / green" if coop else "Watch the needles — the van is dragging the pumps", "hold": 0.0}
 			if drill != "":
 				return {"id": "", "text": "Practice: turn the handle the van names (right-hand wall)", "hold": 0.0}
 			return {"id": "", "text": "Tell the van which vent pours, turn the handle it names" if coop else "Press the pouring vent's number (1–9) to call it to the van", "hold": 0.0}
@@ -508,6 +508,10 @@ func read_vent(n: int) -> void:
 	bot.hear("vent", n)
 	set_caption("[YOU CALL OUT: VENT %d IS POURING]" % n)
 
+## Up close to the valve bank during the vents (hands lowered, step card hidden so nothing covers it).
+func _at_bank() -> bool:
+	return state == S.VENTS and player.position.z > World.BANK_Z - 2.2
+
 ## The wall handle (0-5) the agent stands at, -1 = none.
 func handle_under() -> int:
 	if state != S.VENTS or player.position.z < World.BANK_Z - 1.6:
@@ -550,8 +554,10 @@ func turn_handle(h: int) -> void:
 	if h == door.right_handle(drill != ""):
 		handle_ok = true
 		_spike()
+		if drill == "":
+			objective = "BALANCE THE LINE — CALL EACH NEEDLE HIGH, LOW OR GREEN"
 		set_caption("[CLUNK — THE FLOW CUTS. THE LINE SPIKES]", 3.0)
-		log_van("PRACTICE: TEST line cut. Slide pump 1 till he says green." if drill != "" else "FLOW CUT at the %s handle. Line spiking: balance the pumps." % nm)
+		log_van("PRACTICE: TEST line cut. Drag pump 1 until he calls its needle green." if drill != "" else "FLOW CUT at the %s handle. Drag the pumps; he calls each needle high / low / green." % nm)
 		say(Bot.PUMPS, 5.0)
 		return
 	if drill != "":
@@ -676,7 +682,7 @@ func steps() -> Array:
 	if drill == "vents":
 		return [["Practice (clock paused) — Van: trace the TEST pipe, name its handle", handle_ok],
 			["Agent: hold E on that handle", handle_ok],
-			["Van: slide pump 1 till he says its needle is green", false]]
+			["Van: drag pump 1 until he calls its needle green", false]]
 	if drill == "breaker":
 		return [["Practice (clock paused) — Agent: walk to the breaker panel", near(World.POS_BREAKERS, 1.6)],
 			["Agent: press 0 to flip the TEST breaker", false], ["Van: listen for the click — then the clock starts", false]]
@@ -684,7 +690,7 @@ func steps() -> Array:
 		S.VENTS:
 			return [["Agent: say which vent pours · Van: trace its pipe, name the handle", handle_ok],
 				["Agent: hold E on that handle", handle_ok],
-				["Van: drag the pumps · Agent: call each needle high / low", vent_shut]]
+				["Van: drag the pumps · Agent: call each needle high / low / green", vent_shut]]
 		S.ELEVATOR:
 			if code_ok:
 				return []
@@ -1013,8 +1019,10 @@ func _tick_visuals(d: float) -> void:
 	elif state == S.PIPE:
 		hands.effort = hold_t / PIPE_HOLD
 		hands.set_pose("lift", 0.004 + 0.02 * hands.effort)
+	elif _at_bank():
+		hands.set_pose("lowered")              # at the valve bank: keep the handles, tags and gauges clear
 	elif hold_t > 0.0:
-		hands.effort = hold_t / float(prompt().get("hold", JAM_HOLD))
+		hands.effort = hold_t / maxf(float(prompt().get("hold", JAM_HOLD)), 0.1)
 		hands.set_pose("heave", 0.006 + 0.015 * hands.effort)
 	elif shimmy:
 		hands.set_pose("shimmy")
@@ -1037,7 +1045,7 @@ func _update_hud() -> void:
 	hud.timer_lbl.text = time_text()
 	hud.timer_lbl.add_theme_color_override("font_color", Color(1, 0.3, 0.25) if time_left < 30.0 else Color.WHITE)
 	hud.obj_lbl.text = objective
-	hud.set_steps(steps())
+	hud.set_steps([] if _at_bank() else steps())   # the bank needs the whole screen; the prompt line says what to do
 	hud.caption_lbl.text = caption if caption_t > 0.0 else ""
 	var pr := prompt()
 	hud.prompt_lbl.text = pr.get("text", "")

@@ -536,8 +536,12 @@ func refresh() -> void:
 		pumps.live = live
 		pumps.only_first = practice
 		pumps.queue_redraw()
-	vent_note.text = "Wrong handles: %d (−0:05 each)" % sn["wrong_handles"] if sn.get("wrong_handles", 0) > 0 else \
-		"Wrong handle: another vent bursts, −0:05. The needles are on his gauges only: he calls them high, low or green."
+	if practice:
+		vent_note.text = "Practice: a wrong handle is free."
+	elif sn.get("wrong_handles", 0) > 0:
+		vent_note.text = "Wrong handles: %d (−0:05 each)" % sn["wrong_handles"]
+	else:
+		vent_note.text = "Wrong handle: another vent bursts, −0:05. Only he sees the needles: he calls each one high / low / green."
 	# hack
 	hack_steps.text	# hack
 	hack_steps.text = _steps_text(sn) if st == "ELEVATOR" and not sn.get("code_ok", false) else \
@@ -832,7 +836,7 @@ class Pumps extends Ink:
 	func _draw() -> void:
 		_grid(self, SIZE, Color(0.08, 0.12, 0.13))
 		_text(self, Vector2(18, 34), "Remote pumps", 21, C_ORANGE)
-		_text(self, Vector2(18, 60), "Live: he calls the needles, you slide" if live else "Offline until he cuts the flow", 15, C_GREEN if live else C_KHAKI)
+		_text(self, Vector2(18, 60), "Live: he calls each needle, you drag" if live else "Offline until he cuts the flow", 15, C_GREEN if live else C_KHAKI)
 		for i in 3:
 			var on := is_live(i)
 			var x := px(i)

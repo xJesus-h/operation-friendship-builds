@@ -359,17 +359,17 @@ func _minishots() -> void:
 	game.cam.look_at(vp + Vector3(0, -0.5, 0))
 	await _snap("mini_agent_vents_pour")
 	game.hands.visible = true
-	game.player.position = Vector3(World.HANDLE_XS[rh], 0, 3.45)
+	game.player.position = Vector3(World.HANDLE_XS[rh], 0, 3.4)
 	game.in_e = true
 	game.tick(0.8)                                       # half way through the hold: the handle is turning
-	game.cam.look_at(Vector3(4.0, 1.5, World.BANK_Z))
+	game.cam.look_at(Vector3(4.0, 1.3, World.BANK_Z))
 	await _snap("mini_agent_handles")
 	game.tick(0.8)
 	game.in_e = false
-	game.player.position = Vector3(4.0, 0, 3.4)          # steps back to read all three gauges
+	game.player.position = Vector3(4.0, 0, 3.0)          # steps back to read all three gauges
 	for i in 10:
 		game.tick(0.05)
-	game.cam.look_at(Vector3(4.0, 1.6, World.BANK_Z))
+	game.cam.look_at(Vector3(4.0, 1.5, World.BANK_Z))
 	await _snap("mini_agent_gauges")
 	layer.visible = true
 	ui.pumps.set_value(0, game.pump_target(0))           # van mid-balance: pump 1 in, 2 and 3 still out

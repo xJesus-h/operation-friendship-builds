@@ -105,7 +105,7 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	adv(1.0)
 	ui.handle_btns[traced].pressed.emit()
 	adv(2.5)
-	ok(h.handle_ok and v.snap["handle_ok"] and ui.pumps.live and not ui.pumps.only_first and "Gauges: 1" in radio(), "right handle: flow cut, 3 pumps live, agent radios his gauges")
+	ok(h.handle_ok and v.snap["handle_ok"] and ui.pumps.live and not ui.pumps.only_first and "Needles: 1" in radio(), "right handle: flow cut, 3 pumps live, agent radios his gauges")
 	ok(not v.snap.has("needle") and not v.snap.has("pump") and not v.snap.has("leak"), "the van's snapshot never carries needles or the pouring vent")
 	var t0: float = v.time_left()
 	var took := balance()
@@ -240,14 +240,14 @@ func slide(i: int, val: float) -> void:
 	e.pressed = false
 	p._gui_input(e)
 
-## His latest gauge call on the radio ("Gauges: 1 HIGH, 2 low, 3 green") -> ["high", "low", "green"].
+## His latest needle call on the radio ("Needles: 1 HIGH, 2 low, 3 green") -> ["high", "low", "green"].
 func gauge_call() -> Array:
 	var line := ""
 	for l in h.radio:
-		if "Gauges: " in l:
+		if "Needles: " in l:
 			line = l
 	var out: Array = []
-	for part in line.get_slice("Gauges: ", 1).trim_suffix("\"").split(", ", false):
+	for part in line.get_slice("Needles: ", 1).trim_suffix("\"").split(", ", false):
 		out.append(part.get_slice(" ", 1).to_lower())
 	return out
 
