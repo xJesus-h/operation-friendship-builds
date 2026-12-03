@@ -418,6 +418,14 @@ func run(boot: Node) -> void:
 	g.solve_dials()
 	key(KEY_TAB)
 	ok(g.hud.door_panel.visible, "Tab brings the close-up back")
+	var dp = g.hud.door_panel
+	dp.open_zoom(2)
+	var dz2: int = g.dial_pos[2]
+	dp.zoom_btns[1].pressed.emit()
+	ok(dp.zoom.visible and g.dial_pos[2] == posmod(dz2 + 1, 5) and dp.zoom_pick.sym_id == g.door.agent_view["rounds"][g.door_step]["dials"][2][g.dial_pos[2]], "dial pop-up: turns that dial and shows its pick big")
+	dp.zoom_btns[0].pressed.emit()
+	dp.close_zoom()
+	ok(not dp.zoom.visible and g.dial_pos[2] == dz2, "pop-up turns back and closes")
 	g.hud.door_panel.lever.pressed.emit()   # through the real lever button
 	ok(g.door_step == 1 and not g.door_open, "all 4 dials on target + lever = sync 1")
 	ok(g.dial_pos == rounds[1]["start"], "after a sync the dials reshuffle to round 2")
@@ -604,3 +612,4 @@ func run(boot: Node) -> void:
 	ok(m and not AudioServer.is_bus_mute(0), "sound: M mutes everything")
 	print("FABLE TEST: ALL PASS" if fails == 0 else "FABLE TEST: %d FAILED" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
+

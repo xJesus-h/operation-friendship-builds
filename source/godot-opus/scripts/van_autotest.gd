@@ -169,6 +169,9 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	adv(4.0)
 	ok(h.state == S.DOOR and v.st() == "DOOR" and ui.door_syms.size() == 4 and ui.plate_calls.size() == 40, "agent at the door; van sees 4 dial targets + 40 call buttons (whole pool)")
 	var tg: Array = v.view["targets"][0]
+	ui._door_zoom(1)
+	ok(ui.door_pop.visible and ui.door_pop_plate.sym_id == tg[1], "van: clicking a target pops it up big")
+	ui.door_pop.visible = false
 	var d0: Array = h.door.agent_view["rounds"][0]["dials"][0]
 	var miss: String = d0.filter(func(id): return id != tg[0])[0]   # a lookalike-style misread on dial 1
 	t0 = v.time_left()

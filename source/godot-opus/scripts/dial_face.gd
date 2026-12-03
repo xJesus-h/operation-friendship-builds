@@ -32,13 +32,19 @@ func _draw() -> void:
 	draw_arc(c, r * 1.16, 0, TAU, 48, INK, 3.0)
 	draw_circle(c, r, STONE * tint)
 	var n := ids.size()
+	if n > 0:   # light the wedge under the pointer: that's the dial's pick
+		var pts := PackedVector2Array([c])
+		for j in 9:
+			var aa := -PI / 2 - PI / n + j * (TAU / n) / 8.0
+			pts.append(c + Vector2(cos(aa), sin(aa)) * r)
+		draw_colored_polygon(pts, Color(TEAL, 0.35))
 	for k in n:
 		var a0 := -PI / 2 - PI / n + k * TAU / n + angle
 		draw_line(c, c + Vector2(cos(a0), sin(a0)) * r, INK, 2.5)
 	for k in n:
 		var a := -PI / 2 + k * TAU / n + angle
 		draw_set_transform(c + Vector2(cos(a), sin(a)) * r * 0.6, k * TAU / n + angle)
-		Plate.draw_symbol(self, ids[k], Vector2.ZERO, r * 0.27)
+		Plate.draw_symbol(self, ids[k], Vector2.ZERO, r * 0.33)
 	draw_set_transform(Vector2.ZERO)
 	draw_arc(c, r, 0, TAU, 48, INK, 3.0)
 	draw_circle(c, r * 0.15, RIM)
