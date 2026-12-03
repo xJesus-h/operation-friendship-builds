@@ -147,7 +147,7 @@ func show_dials(step: int, pos: Array) -> void:
 	_title(step)
 
 func _title(step: int) -> void:
-	title.text = "THE RING LOCK — turn each dial to the van's symbol, then pull the lever.   Sync %d of %d" % [step + 1, DoorData.SYNCS]
+	title.text = "THE RING LOCK — sync %d of %d.   TAB: hands on the lock (click dials / the lever)" % [step + 1, DoorData.SYNCS]
 	for k in lights.size():
 		lights[k].color = Color(0.2, 0.95, 0.9) if k < step else Color(0.25, 0.27, 0.28)
 

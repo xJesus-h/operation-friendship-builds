@@ -154,8 +154,8 @@ func door_call(step: int) -> String:
 	var t: Array = view["targets"][step]
 	var a: Array = []
 	for i in t.size():
-		a.append("Dial %d: %s" % [i + 1, DoorData.SYMBOLS[t[i]]["name"]])   # names only: 4 lookalike warnings overflow the dialog box
-	return ". ".join(a) + ". Then pull the lever."
+		a.append("%d) %s" % [i + 1, DoorData.SYMBOLS[t[i]]["name"]])   # names only: 4 lookalike warnings overflow the dialog box
+	return "Dials — " + "   ".join(a) + ".  Lever!"
 
 ## The agent described a glyph; the operator looks it up in HIS key and names the hole.
 func describe_glyph(glyph: String) -> String:

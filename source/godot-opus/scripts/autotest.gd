@@ -396,7 +396,7 @@ func run(boot: Node) -> void:
 	adv(0.1)
 	var first: String = g.hud.dialog_lbl.text
 	ok(first == g.bot.door_call(0) and String(DoorData.SYMBOLS[targets[0][0]]["name"]) in first and String(DoorData.SYMBOLS[targets[0][3]]["name"]) in first
-		and first.ends_with("Then pull the lever."), "partner calls all 4 dial targets, then the lever")
+		and first.ends_with("Lever!"), "partner calls all 4 dial targets, then the lever")
 	# hands on the 3D lock: Tab hides the close-up, clicks go through the camera onto the dials / lever
 	key(KEY_TAB)
 	ok(not g.hud.door_panel.visible, "Tab hides the close-up: hands on the 3D lock")
