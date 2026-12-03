@@ -681,24 +681,24 @@ func flip_breaker(n: int) -> bool:
 ## Tutorial card: the current beat's steps, ticked live (both screens).
 func steps() -> Array:
 	if drill == "valve":
-		return [["PRACTICE (clock stopped) — Van: select the TEST valve", sel == TEST_VALVE],
+		return [["Practice (clock paused) — Van: click the TEST valve", sel == TEST_VALVE],
 			["Van: drag the wheel round in circles", crank > 0.0]]
 	if drill == "breaker":
-		return [["PRACTICE (clock stopped) — Agent: go to the breaker panel", near(World.POS_BREAKERS, 1.6)],
-			["Agent: flip the TEST breaker with 0", false], ["Van: hear the click, then the clock runs", false]]
+		return [["Practice (clock paused) — Agent: walk to the breaker panel", near(World.POS_BREAKERS, 1.6)],
+			["Agent: press 0 to flip the TEST breaker", false], ["Van: listen for the click — then the clock starts", false]]
 	match state:
 		S.VENTS:
-			return [["Agent: read the POURING pipe's serial", sel != ""],
-				["Van: select that valve, shut its MAIN", main_open.has(false)],
-				["Agent: hold E under the BLEED tap the van names", bled_ever],
-				["Van: drag the CRANK wheel round till the valve shuts", vent_shut]]
+			return [["Agent: read out the pouring pipe's code", sel != ""],
+				["Van: click that valve, then shut its main", main_open.has(false)],
+				["Agent: hold E under the bleed tap the van names", bled_ever],
+				["Van: spin the wheel until the valve closes", vent_shut]]
 		S.ELEVATOR:
 			if code_ok:
 				return []
-			return [["Agent: at the panel, call lamps 1–8 (ON / off)", flips > 0],
-				["Van: plan around the JUMPERS", flips > 0],
-				["Agent: flip breakers with 1–8", flips > 0],
-				["Van: LIFT meter full, PUMP meter empty", code_ok]]
+			return [["Agent: read out which lights are on (1–8)", flips > 0],
+				["Van: work out the flips — watch the linked ones", flips > 0],
+				["Agent: flip breakers with keys 1–8", flips > 0],
+				["Van: get Lift full and Pump empty", code_ok]]
 	return []
 
 func _enter_elevator() -> void:

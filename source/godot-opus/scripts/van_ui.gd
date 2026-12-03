@@ -198,7 +198,7 @@ var cam_status: Array = []       # "● LIVE" / "NO SIGNAL" labels
 var cam_frames := 0
 
 func _build_cameras(page: VBoxContainer) -> void:
-	page.add_child(_lbl("CCTV — LIVE from the agent's facility. Low resolution: you can see where he is and what happens, not the small print — he reads that to you.", 15, C_TEAL.lightened(0.4)))
+	page.add_child(_lbl("Live cameras on the agent. They're blurry on purpose: you can see where he is, but he has to read the small print to you.", 15, C_TEAL.lightened(0.4)))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -283,7 +283,7 @@ func _build_vents(page: VBoxContainer) -> void:
 		pb.custom_minimum_size = Vector2(220, 16)
 		col.add_child(pb)
 		press_bars.append(pb)
-		col.add_child(_lbl("shut → backs up into MAIN %s" % "ABC"[Game.overflow_of(m)], 14, C_KHAKI))
+		col.add_child(_lbl("if shut, water backs up into %s" % "ABC"[Game.overflow_of(m)], 14, C_KHAKI))
 		for s: String in v["mains"][m]:
 			var row := HBoxContainer.new()
 			col.add_child(row)
@@ -294,7 +294,7 @@ func _build_vents(page: VBoxContainer) -> void:
 			valve_btns[s] = b
 			if s == v["bleed"][m]:
 				if vg.solo:
-					row.add_child(_btn("BLEED ▸ tell agent", func(): vg.request("call", {"kind": "bleed", "value": s}), 14))
+					row.add_child(_btn("Bleed tap: tell him", func(): vg.request("call", {"kind": "bleed", "value": s}), 14))
 				else:
 					row.add_child(_lbl("BLEED", 16, C_TEAL.lightened(0.4)))
 	var crow := HBoxContainer.new()
@@ -311,13 +311,13 @@ func _build_vents(page: VBoxContainer) -> void:
 	var side := VBoxContainer.new()   # beside the wheel: the page is too short to stack these below it
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	crow.add_child(side)
-	side.add_child(_lbl("CRANK — drag round the wheel, clockwise.\n4 turns shut the selected valve.", 17))
+	side.add_child(_lbl("Drag the wheel round in circles, clockwise.\n4 full turns close the valve you picked.", 17))
 	crank_bar = ProgressBar.new()
 	crank_bar.max_value = 1.0
 	crank_bar.show_percentage = false
 	crank_bar.custom_minimum_size = Vector2(500, 16)
 	side.add_child(crank_bar)
-	side.add_child(_lbl("Every valve here is seized while its main is live. A gauge in the red bursts a pipe (-0:05, more water). Shutting the wrong valve floods a healthy pipe.", 15))
+	side.add_child(_lbl("A valve won't budge while its main is on. If a gauge hits red, a pipe bursts (-0:05). Close the wrong valve and you flood a good pipe.", 15))
 	vent_status = _lbl("", 18, C_ORANGE)
 	side.add_child(vent_status)
 
@@ -337,21 +337,21 @@ func _build_hack(page: VBoxContainer) -> void:
 		for i in DoorData.BREAKERS:
 			if l["bus"][i] == bus:
 				nums.append(str(i + 1))
-		buses.append("%s bus ← %s" % [DoorData.BUS[bus], ", ".join(nums)])
+		buses.append("%s: %s" % [DoorData.BUS[bus].capitalize(), ", ".join(nums)])
 	var jtxt: Array = []
 	for j in l["jumpers"]:
-		jtxt.append("flipping %d ALSO flips %d" % [j[0] + 1, j[1] + 1])
-	wiring.add_child(_lbl("PANEL WIRING — goal: LIFT bus all ON, PUMP bus all OFF.\n" + "    ".join(buses) +
-		"\nJUMPERS: " + ";  ".join(jtxt) + "\nLIFT and PUMP both over half ON = MASTER TRIPS (panel resets, -0:05). Only the agent sees the lamps.", 19, Color.BLACK))
+		jtxt.append("%d also flips %d" % [j[0] + 1, j[1] + 1])
+	wiring.add_child(_lbl("THE WIRING — get every Lift breaker on and every Pump breaker off.\n" + "     ".join(buses) +
+		"\nCareful, some are linked: " + ";  ".join(jtxt) + "\nToo much Lift and Pump on at once trips the panel (it resets, -0:05). Only he can see the lights.", 19, Color.BLACK))
 	meter_lbl = _lbl("", 26, Color.WHITE)
 	page.add_child(meter_lbl)
 	if vg.solo:
 		var row := HFlowContainer.new()   # wraps, so 12 buttons can't push the page off the right edge
 		page.add_child(row)
-		row.add_child(_lbl("Tell agent: flip ", 16))
+		row.add_child(_lbl("Tell him to flip: ", 16))
 		for i in DoorData.BREAKERS:
 			row.add_child(_btn(str(i + 1), func(): vg.request("call", {"kind": "flip", "value": i + 1}), 18))
-	page.add_child(_lbl("LIFT BRAKE: hold to raise the pressure, let go to bleed it. The lift is HELD only while the marker is in the green. Over the top = the brake burns out. Space works too.", 16))
+	page.add_child(_lbl("LIFT BRAKE — hold the button (or Space) to build pressure, let go to ease off. Keep the marker in the green to hold the lift. Too high and the brake burns out.", 16))
 	var barbox := Control.new()
 	barbox.custom_minimum_size = Vector2(900, 46)
 	page.add_child(barbox)
@@ -449,7 +449,7 @@ func _build_mosaic(page: VBoxContainer) -> void:
 
 ## RADIO: two-player = your own voice chat; solo = the scripted agent's transcript. PING (limited).
 func _build_radio(page: VBoxContainer) -> void:
-	page.add_child(_lbl("RADIO — two players: talk over your own voice chat (no in-game voice). Solo: the scripted agent's transcript (text placeholder).", 16, C_TEAL.lightened(0.4)))
+	page.add_child(_lbl("RADIO — playing with a friend? Talk over your own voice chat (the game has none). Playing solo? The agent's lines show up here.", 16, C_TEAL.lightened(0.4)))
 	ping_btn = _btn("PING THE AGENT", vg.ping, 20)
 	page.add_child(ping_btn)
 	radio_lbl = _lbl("", 18, C_KHAKI)
@@ -485,7 +485,7 @@ func refresh() -> void:
 	var mains: Array = sn.get("mains", [true, true, true])
 	var pr: Array = sn.get("pressure", [0.0, 0.0, 0.0])
 	for m in 3:
-		main_btns[m].text = "MAIN OPEN — click to SHUT" if mains[m] else "SHUT — click to OPEN"
+		main_btns[m].text = "ON — click to shut" if mains[m] else "OFF — click to turn on"
 		main_btns[m].disabled = st != "VENTS"
 		press_bars[m].value = pr[m]
 		press_bars[m].modulate = C_RED if pr[m] > 0.8 else Color.WHITE
@@ -500,25 +500,25 @@ func refresh() -> void:
 		crank_wheel.angle = ang
 		crank_wheel.queue_redraw()
 	crank_bar.value = sn.get("crank", 0.0)
-	vent_status.text = "VALVE SHUT — water stopping." if sn.get("vent_shut", false) else \
+	vent_status.text = "Valve closed — the water's stopping." if sn.get("vent_shut", false) else \
 		("Pipes burst: %d" % sn.get("vent_bursts", 0) if sn.get("vent_bursts", 0) > 0 else "") + \
-		("   AGENT BLEEDING MAIN %s" % "ABC"[sn["bleeding"]] if sn.get("bleeding", -1) >= 0 else "")
+		("   He's bleeding main %s" % "ABC"[sn["bleeding"]] if sn.get("bleeding", -1) >= 0 else "")
 	# hack
 	hack_steps.text = _steps_text(sn) if st == "ELEVATOR" else ""
 	var me: Dictionary = sn.get("meters", {})
 	if me.has("L"):
-		meter_lbl.text = "LIFT %d/%d    PUMP %d/%d    FAN %d/%d    trips: %d" % [me["L"][0], me["L"][1], me["P"][0], me["P"][1],
+		meter_lbl.text = "Lift %d of %d on    Pump %d of %d on    Fan %d of %d    panel trips: %d" % [me["L"][0], me["L"][1], me["P"][0], me["P"][1],
 			me["F"][0], me["F"][1], sn.get("trips", 0)]
 	if sn.get("code_ok", false):
-		meter_lbl.text = "LIFT POWER ON — side door unlocked. Hold the brake."
+		meter_lbl.text = "LIFT POWER ON — the side door's unlocked. Now hold the brake."
 	var lp: float = sn.get("lift_p", 0.0)
 	hold_marker.position = Vector2(clamp(lp, 0.0, 1.0) * hold_bar.size.x - 5, -6)
 	if sn.get("jammed", false):
-		hold_lbl.text = "LIFT JAMMED by the agent — you can let go."
+		hold_lbl.text = "He's jammed the lift. You can let go."
 	elif not sn.get("code_ok", false):
-		hold_lbl.text = "Brake locked until LIFT power is on."
+		hold_lbl.text = "The brake won't work until the lift has power."
 	else:
-		hold_lbl.text = "%s · groans %d · route: %s" % ["LIFT HELD" if sn.get("lift_held", false) else "SLIPPING",
+		hold_lbl.text = "%s · creaks: %d · he's %s" % ["Holding it" if sn.get("lift_held", false) else "SLIPPING!",
 			sn.get("groans", 0), _route_text(sn.get("route", []))]
 	# door
 	var step: int = sn.get("door_step", 0)
