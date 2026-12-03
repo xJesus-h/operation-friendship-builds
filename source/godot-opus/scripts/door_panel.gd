@@ -26,6 +26,12 @@ var slot_btns: Array = []
 var piece_btns: Array = []
 var tray: Array = []
 var selected := -1
+var zoom: Control       # one dial popped up big
+var zoom_dial
+var zoom_pick
+var zoom_lbl: Label
+var zoom_i := -1
+var zoom_btns: Array = []
 
 func setup(view: Dictionary) -> void:
 	position = Vector2(325, 140)
@@ -48,7 +54,9 @@ func setup(view: Dictionary) -> void:
 		d.angle = d.target_angle()
 		d.position = Vector2(x, 44)
 		d.size = Vector2(DZ, DZ)
-		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		d.mouse_filter = Control.MOUSE_FILTER_STOP
+		d.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		d.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: open_zoom(i))
 		dial_root.add_child(d)
 		dials.append(d)
 		for k in 2:
@@ -68,6 +76,7 @@ func setup(view: Dictionary) -> void:
 	lever.position = Vector2(195, 330)
 	lever.text = "PULL THE LEVER — SYNC"
 	lever.pressed.connect(func(): sync_pulled.emit())
+	_build_zoom()
 	mosaic_root = Control.new()
 	mosaic_root.position = Vector2(14, 44)
 	mosaic_root.visible = false
@@ -126,6 +135,64 @@ func _face(b: Button, sym: String, cell: int, sz := C) -> Control:
 	b.add_child(s)
 	return s
 
+## Pop-up: one dial big, its pick shown large beside it.
+func _build_zoom() -> void:
+	zoom = Panel.new()
+	zoom.size = size
+	zoom.visible = false
+	zoom.add_theme_stylebox_override("panel", _flat(Color(0.14, 0.13, 0.12), Color(0.2, 0.95, 0.9)))
+	add_child(zoom)
+	zoom_dial = Dial.new()
+	zoom_dial.position = Vector2(14, 34)
+	zoom_dial.size = Vector2(390, 390)
+	zoom_dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	zoom.add_child(zoom_dial)
+	zoom_lbl = Label.new()
+	zoom_lbl.position = Vector2(15, 6)
+	zoom.add_child(zoom_lbl)
+	for k in 2:
+		var b := _btn(zoom, 90)
+		b.text = ["◀", "▶"][k]
+		b.add_theme_font_size_override("font_size", 40)
+		b.position = Vector2(420 + k * 100, 40)
+		b.pressed.connect(func(): if zoom_i >= 0: _on_turn(zoom_i, [-1, 1][k]))
+		zoom_btns.append(b)
+	var t := Label.new()
+	t.text = "UNDER THE ARROW:"
+	t.position = Vector2(420, 150)
+	zoom.add_child(t)
+	zoom_pick = Plate.new()
+	zoom_pick.position = Vector2(440, 176)
+	zoom_pick.size = Vector2(150, 150)
+	zoom.add_child(zoom_pick)
+	var back := _btn(zoom, 50)
+	back.size = Vector2(190, 50)
+	back.position = Vector2(420, 370)
+	back.text = "◀ ALL DIALS"
+	back.pressed.connect(close_zoom)
+
+func open_zoom(i: int) -> void:
+	zoom_i = i
+	zoom.visible = true
+	_sync_zoom(true)
+
+func close_zoom() -> void:
+	zoom_i = -1
+	zoom.visible = false
+
+func _sync_zoom(snap := false) -> void:
+	if zoom_i < 0:
+		return
+	var d = dials[zoom_i]
+	zoom_dial.ids = d.ids
+	zoom_dial.pos = d.pos
+	if snap:
+		zoom_dial.angle = zoom_dial.target_angle()
+	zoom_dial.queue_redraw()
+	zoom_pick.sym_id = d.ids[d.pos]
+	zoom_pick.queue_redraw()
+	zoom_lbl.text = "DIAL %d — turn it till the van's symbol is under the arrow" % [zoom_i + 1]
+
 func _on_turn(i: int, dir: int) -> void:
 	dial_turned.emit(i, dir)
 
@@ -147,7 +214,7 @@ func show_dials(step: int, pos: Array) -> void:
 	_title(step)
 
 func _title(step: int) -> void:
-	title.text = "THE RING LOCK — sync %d of %d.   TAB: hands on the lock (click dials / the lever)" % [step + 1, DoorData.SYNCS]
+	title.text = "RING LOCK — sync %d of %d.  Click a dial to zoom in.  TAB: hands on the 3D lock" % [step + 1, DoorData.SYNCS]
 	for k in lights.size():
 		lights[k].color = Color(0.2, 0.95, 0.9) if k < step else Color(0.25, 0.27, 0.28)
 
@@ -155,6 +222,7 @@ func set_dials(pos: Array) -> void:
 	for i in dials.size():
 		dials[i].pos = pos[i]
 		dials[i].queue_redraw()
+	_sync_zoom()
 
 ## After a sync: new symbols on every dial, and the dials whirl into their new start positions.
 func new_round(rd: Dictionary, step: int, pos: Array) -> void:
@@ -162,6 +230,7 @@ func new_round(rd: Dictionary, step: int, pos: Array) -> void:
 		dials[i].ids = rd["dials"][i]
 		dials[i].pos = pos[i]
 		dials[i].spin()
+	_sync_zoom(true)
 	_title(step)
 
 func flash_wrong() -> void:
@@ -177,6 +246,7 @@ func glow_all() -> void:
 		d.modulate = Color(1.6, 1.5, 0.8)
 
 func show_mosaic() -> void:
+	close_zoom()
 	visible = true
 	dial_root.visible = false
 	mosaic_root.visible = true

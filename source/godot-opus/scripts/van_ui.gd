@@ -34,7 +34,6 @@ var cam_live := true
 # per-screen widgets
 var vent_steps: Label
 var valve_btns := {}             # serial -> valve button on the manifold
-var main_btns: Array = []        # MAIN A/B/C shut-off levers (hit areas over the drawing)
 var pipes: Pipes                 # the drawn manifold
 var link_lbl: Label
 var tracer: Tracer               # patch-in trace game, shown until the picked valve's motor is patched in
@@ -212,6 +211,8 @@ func _build() -> void:
 	add_child(end_lbl)
 
 func show_screen(s: String) -> void:
+	if door_pop:
+		door_pop.visible = false   # the pop-up sits on the root; don't let it follow you to other tabs
 	if screen != s and screen != "":
 		Audio.play("radio_crackle" if s == "RADIO" else "ui_click", -10.0, "UI", 0.0)
 	screen = s
@@ -287,8 +288,8 @@ func _tick_cams(delta: float) -> void:
 			lb.text = "JAMMED — ask him what's pouring"
 		lb.add_theme_color_override("font_color", C_RED if not live else Color(1, 0.3, 0.25))
 
-## VENTS: a drawn pipe schematic laid out like the room (3 mains x 3 pipes, codes only, no water), main shut-offs,
-## bleed taps, gauges. Beside it the REMOTE VALVE MOTOR: trace a line into the picked valve's motor, then crank.
+## VENTS: a drawn pipe schematic laid out like the room (9 pipes, codes only, no water).
+## Beside it the REMOTE VALVE MOTOR: trace a line into the picked valve's motor, then crank.
 func _build_vents(page: VBoxContainer) -> void:
 	vent_steps = _now_lbl()
 	page.add_child(vent_steps)
@@ -297,27 +298,16 @@ func _build_vents(page: VBoxContainer) -> void:
 	page.add_child(row)
 	var v: Dictionary = vg.view["vents"]
 	pipes = Pipes.new()
-	pipes.mains = v["mains"]
-	pipes.bleed = v["bleed"]
+	pipes.codes = v["pipes"]
 	pipes.custom_minimum_size = Pipes.SIZE
 	row.add_child(pipes)
-	for m in 3:
-		var mb := _hit(Pipes.lever_rect(m), vg.main.bind(m))
-		mb.tooltip_text = "Main %s: shut off / turn on" % "ABC"[m]
-		pipes.add_child(mb)
-		main_btns.append(mb)
-		for k in 3:
-			var s: String = v["mains"][m][k]
-			var b := _hit(Pipes.pipe_rect(m, k), vg.select.bind(s))
-			b.toggle_mode = true
-			b.tooltip_text = "Pick valve %s" % s
-			pipes.add_child(b)
-			valve_btns[s] = b
-			if vg.solo and s == v["bleed"][m]:
-				var bb := _hit(Pipes.tap_rect(m, k), func(): vg.request("call", {"kind": "bleed", "value": s}))
-				bb.tooltip_text = "Tell him to bleed this tap"
-				pipes.add_child(bb)
-	pipes.solo = vg.solo
+	for i in pipes.codes.size():
+		var s: String = pipes.codes[i]
+		var b := _hit(Pipes.pipe_rect(i), vg.select.bind(s))
+		b.toggle_mode = true
+		b.tooltip_text = "Pick pipe %s" % s
+		pipes.add_child(b)
+		valve_btns[s] = b
 	# the remote valve motor: hacked control line -> trace game -> crank
 	var side := VBoxContainer.new()
 	side.add_theme_constant_override("separation", 4)
@@ -347,7 +337,7 @@ func _build_vents(page: VBoxContainer) -> void:
 	vent_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vent_status.custom_minimum_size = Vector2(330, 0)
 	side.add_child(vent_status)
-	page.add_child(_lbl("Shut a pipe's main before you crank it.  A gauge in the red bursts a pipe (−0:05).  The wrong valve floods a good pipe.", 15, C_KHAKI.darkened(0.15)))
+	page.add_child(_lbl("Wrong pipe: it bursts (−0:05).   Line cut by a red bar: −0:03.", 15, C_KHAKI.darkened(0.15)))
 
 ## HACK: the breaker wiring drawn as a diagram (8 breakers -> Lift / Pump / Fan buses, jumpers), then the lift brake.
 func _build_hack(page: VBoxContainer) -> void:
@@ -405,15 +395,40 @@ func _build_hack(page: VBoxContainer) -> void:
 	brow.add_child(hold_lbl)
 
 ## DOOR: the door camera shows this round's 4 target symbols (upright), one big dial each.
+## Pop-up: one target symbol huge, so the van can describe every detail. Click to close.
+var door_pop: PanelContainer
+var door_pop_plate
+
+func _door_zoom(i: int) -> void:
+	if door_pop == null:
+		door_pop = PanelContainer.new()
+		var sb := _box(Color(0.93, 0.9, 0.8), 6)
+		sb.set_content_margin_all(20)
+		door_pop.add_theme_stylebox_override("panel", sb)
+		door_pop.position = Vector2(390, 90)
+		add_child(door_pop)
+		var v := VBoxContainer.new()
+		door_pop.add_child(v)
+		v.add_child(_lbl("", 22, Color.BLACK))
+		door_pop_plate = _plate(420)
+		door_pop_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(door_pop_plate)
+		v.add_child(_lbl("click to close", 14, Color(0.3, 0.3, 0.3)))
+		door_pop.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed: door_pop.visible = false)
+	door_pop.get_child(0).get_child(0).text = "DIAL %d" % [i + 1]
+	door_pop_plate.sym_id = door_syms[i].sym_id
+	door_pop_plate.queue_redraw()
+	door_pop.visible = true
+
 func _build_door(page: VBoxContainer) -> void:
 	door_lbl = _now_lbl()
 	page.add_child(door_lbl)
-	page.add_child(_lbl("Tell him which symbol each dial points at, then he pulls the lever. Every symbol has a lookalike, so describe it exactly. Wrong pull: −0:10.", 15, C_KHAKI))
+	page.add_child(_lbl("Tell him which symbol each dial points at, then he pulls the lever. Every symbol has a lookalike, so describe it exactly. Wrong pull: −0:10. Click a symbol to blow it up.", 15, C_KHAKI))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 22)
 	page.add_child(row)
 	var tg: Array = vg.view["targets"][0]
-	var big := 160 if not vg.solo else 124
+	var big := 190 if not vg.solo else 124
 	for i in tg.size():
 		var col := VBoxContainer.new()
 		row.add_child(col)
@@ -428,8 +443,11 @@ func _build_door(page: VBoxContainer) -> void:
 		col.add_child(ring)
 		var p = _plate(big * 0.8)
 		p.sym_id = tg[i]
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE   # let the ring take the click
 		ring.add_child(p)
 		door_syms.append(p)
+		ring.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		ring.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed: _door_zoom(i))
 	if vg.solo:
 		page.add_child(_lbl("Solo: click each dial's symbol below to call it. He pulls the lever after 4 calls.", 14, C_TEAL.lightened(0.4)))
 		var grid := GridContainer.new()
@@ -539,12 +557,8 @@ func refresh() -> void:
 	var sel: String = sn.get("sel", "")
 	var patched: bool = sel != "" and sn.get("patched", "") == sel
 	pipes.sel = sel
-	pipes.open_m = sn.get("mains", [true, true, true])
-	pipes.pressure = sn.get("pressure", [0.0, 0.0, 0.0])
 	pipes.modulate = Color.WHITE if vents_on else Color(0.6, 0.6, 0.6)
 	pipes.queue_redraw()
-	for m in 3:
-		main_btns[m].disabled = not vents_on
 	for s in valve_btns:
 		valve_btns[s].set_pressed_no_signal(s == sel)
 		valve_btns[s].disabled = not vents_on
@@ -563,18 +577,24 @@ func refresh() -> void:
 	if ang != crank_wheel.angle or crank_wheel.live:
 		crank_wheel.angle = ang
 		crank_wheel.queue_redraw()
+	var practice: bool = sn.get("drill", "") == "valve"
 	if not vents_on:
 		link_lbl.text = "Offline until he's at the vents."
 	elif sel == "":
-		link_lbl.text = "Pick a valve on the pipes to tap its control line."
+		link_lbl.text = "Click a pipe to tap its control line."
 	elif not patched:
 		link_lbl.text = "Tapping %s: drag the line from VAN to its MOTOR." % sel
 	else:
 		link_lbl.text = "Patched in to %s. Drag the wheel round clockwise." % sel
 	link_lbl.add_theme_color_override("font_color", C_GREEN if patched and vents_on else C_KHAKI)
-	vent_status.text = "Valve closed. The water's stopping." if sn.get("vent_shut", false) else \
-		("He's bleeding main %s.  " % "ABC"[sn["bleeding"]] if sn.get("bleeding", -1) >= 0 else "") + \
-		("Pipes burst: %d" % sn.get("vent_bursts", 0) if sn.get("vent_bursts", 0) > 0 else "")
+	var braced: bool = sn.get("bracing", false)
+	if sn.get("vent_shut", false):
+		vent_status.text = "Valve closed. The water's stopping."
+	elif vents_on and patched and not practice:
+		vent_status.text = "He's holding the wheel. CRANK!" if braced else "Tell him: stand under %s and HOLD E on its wheel." % sel
+	else:
+		vent_status.text = "Wrong pipes: %d" % sn["wrong_vents"] if sn.get("wrong_vents", 0) > 0 else ""
+	vent_status.add_theme_color_override("font_color", C_GREEN if braced else C_ORANGE)
 	# hack
 	hack_steps.text = _steps_text(sn) if st == "ELEVATOR" and not sn.get("code_ok", false) else \
 		("Lift power is on. Keep the brake in the green while he crawls." if sn.get("code_ok", false) and not sn.get("jammed", false) else "")
@@ -601,6 +621,8 @@ func refresh() -> void:
 	var tg: Array = vg.view["targets"][min(step, vg.view["targets"].size() - 1)]
 	for i in door_syms.size():
 		if door_syms[i].sym_id != tg[i]:
+			if door_pop:
+				door_pop.visible = false   # new round: the open pop-up would show an old symbol
 			door_syms[i].sym_id = tg[i]
 			door_syms[i].queue_redraw()
 		door_syms[i].modulate = Color(0.5, 1.0, 0.55) if open else Color.WHITE
@@ -687,88 +709,42 @@ class Ink extends Control:
 		for y in range(28, int(sz.y) - 4, 28):
 			ci.draw_line(Vector2(4, y), Vector2(sz.x - 4, y), gc, 1)
 
-## The VENTS manifold, laid out like the room: supply -> 3 mains (shut-off lever + gauge) -> 3 pipes each,
-## a hand-wheel valve and code tag per pipe, one bleed tap per main. No water: only the agent sees that.
+## The VENTS pipes, laid out like the room: supply -> 9 pipes (3 duct runs of 3), a hand-wheel valve and a big
+## code tag per pipe. No water: only the agent sees which one pours.
 class Pipes extends Ink:
 	const SIZE := Vector2(862, 368)
-	var mains: Array = []
-	var bleed: Array = []
+	var codes: Array = []
 	var sel := ""
-	var open_m: Array = [true, true, true]
-	var pressure: Array = [0.0, 0.0, 0.0]
-	var solo := false
 
-	static func px(m: int, k: int) -> float:
-		return 66.0 + m * 284.0 + k * 90.0
+	static func px(i: int) -> float:
+		@warning_ignore("integer_division")
+		return 66.0 + (i / 3) * 284.0 + (i % 3) * 90.0
 
-	static func lever_rect(m: int) -> Rect2:
-		return Rect2(px(m, 1) - 42, 42, 84, 84)
-
-	static func pipe_rect(m: int, k: int) -> Rect2:
-		return Rect2(px(m, k) - 44, 154, 88, 206)
-
-	static func tap_rect(m: int, k: int) -> Rect2:
-		return Rect2(px(m, k) + 4, 234, 42, 50)
+	static func pipe_rect(i: int) -> Rect2:
+		return Rect2(px(i) - 44, 40, 88, 320)
 
 	func _draw() -> void:
 		_grid(self, SIZE, Color(0.08, 0.12, 0.13))
 		_ink_line(self, Vector2(10, 26), Vector2(SIZE.x - 10, 26), Color(0.55, 0.6, 0.6), 14)    # supply
-		for m in 3:
-			var on: bool = open_m[m]
-			var x0 := px(m, 0) - 52
-			var dx := px(m, 1)
-			var live := Color(0.3, 0.58, 0.6) if on else Color(0.32, 0.34, 0.34)
-			_ink_line(self, Vector2(dx, 26), Vector2(dx, 140), live if on else Color(0.55, 0.6, 0.6), 14)
-			_ink_line(self, Vector2(px(m, 0), 140), Vector2(px(m, 2), 140), live, 14)
-			# main letter + state chip
-			_text(self, Vector2(x0 + 2, 94), "ABC"[m], 52, PAPER)
-			_ink_rect(self, Rect2(x0 + 4, 102, 50, 22), Color(0.35, 0.78, 0.4) if on else Color(0.85, 0.25, 0.18))
-			_text(self, Vector2(x0 + 4, 119), "ON" if on else "OFF", 16, INK, 50)
-			# shut-off lever: handle along the pipe = on, across = off
-			var c := Vector2(dx, 84)
-			draw_circle(c, 26, INK)
-			draw_circle(c, 21, Color(0.72, 0.68, 0.52))
-			var hd := Vector2.UP if on else Vector2.RIGHT
-			_ink_line(self, c, c + hd * 40, Color(0.25, 0.47, 0.5) if on else Color(0.85, 0.25, 0.18), 10)
-			draw_circle(c + hd * 40, 10, INK)
-			draw_circle(c + hd * 40, 6, PAPER)
-			draw_circle(c, 6, INK)
-			# gauge: goes red near bursting
-			var p: float = pressure[m]
-			var g := Vector2(x0 + 236, 80)
-			draw_circle(g, 31, INK)
-			draw_circle(g, 26, Color(0.85, 0.25, 0.18) if p > 0.8 else PAPER)
-			draw_arc(g, 20, deg_to_rad(135 + 270 * 0.8), deg_to_rad(405), 8, Color(0.85, 0.25, 0.18), 6)
-			for t in 6:
-				var ta := deg_to_rad(135 + 54 * t)
-				draw_line(g + Vector2.from_angle(ta) * 17, g + Vector2.from_angle(ta) * 24, INK, 2)
-			draw_line(g, g + Vector2.from_angle(deg_to_rad(135 + 270 * clampf(p, 0, 1))) * 22, INK, 4)
-			draw_circle(g, 4, INK)
-			_text(self, Vector2(g.x - 50, 128), "if shut, %s fills" % "ABC"[(m + 1) % 3], 13, Color(0.72, 0.68, 0.52), 100)
-			for k in 3:
-				var x := px(m, k)
-				var s: String = mains[m][k]
-				var picked := s == sel
-				var col := Color(0.9, 0.5, 0.18) if picked else live
-				_ink_line(self, Vector2(x, 140), Vector2(x, 296), col, 14)
-				# hand-wheel valve
-				var w := Vector2(x, 196)
-				draw_circle(w, 17, INK)
-				draw_circle(w, 13, Color(0.85, 0.25, 0.18) if picked else Color(0.72, 0.68, 0.52))
-				for a in 3:
-					draw_line(w, w + Vector2.from_angle(a * TAU / 3 + 0.4) * 12, INK, 3)
-				draw_circle(w, 4, INK)
-				if s == bleed[m]:      # bleed tap: a spigot sticking out of the pipe
-					_ink_rect(self, Rect2(x + 8, 248, 22, 8), Color(0.72, 0.68, 0.52), 3)
-					_ink_rect(self, Rect2(x + 24, 256, 8, 10), Color(0.72, 0.68, 0.52), 3)
-					_text(self, Vector2(x + 2, 284), "bleed", 13, PAPER, 46)
-				# outlet grille
-				draw_colored_polygon(PackedVector2Array([Vector2(x - 22, 314), Vector2(x + 22, 314), Vector2(x + 13, 296), Vector2(x - 13, 296)]), INK)
-				for sl in 3:
-					draw_line(Vector2(x - 15 + sl * 2, 301 + sl * 4), Vector2(x + 15 - sl * 2, 301 + sl * 4), Color(0.4, 0.42, 0.42), 2)
-				# code tag (click it or the pipe)
-				_ink_rect(self, Rect2(x - 40, 322, 80, 32), Color(0.9, 0.5, 0.18) if picked else PAPER)
-				_text(self, Vector2(x - 40, 346), s, 20, INK, 80)
+		for i in codes.size():
+			var x := px(i)
+			var s: String = codes[i]
+			var picked := s == sel
+			_ink_line(self, Vector2(x, 26), Vector2(x, 280), Color(0.9, 0.5, 0.18) if picked else Color(0.3, 0.58, 0.6), 14)
+			# hand-wheel valve
+			var w := Vector2(x, 150)
+			draw_circle(w, 24, INK)
+			draw_circle(w, 19, Color(0.85, 0.25, 0.18) if picked else Color(0.72, 0.68, 0.52))
+			for a in 3:
+				draw_line(w, w + Vector2.from_angle(a * TAU / 3 + 0.4) * 17, INK, 4)
+			draw_circle(w, 5, INK)
+			# outlet grille
+			draw_colored_polygon(PackedVector2Array([Vector2(x - 22, 298), Vector2(x + 22, 298), Vector2(x + 13, 280), Vector2(x - 13, 280)]), INK)
+			for sl in 3:
+				draw_line(Vector2(x - 15 + sl * 2, 285 + sl * 4), Vector2(x + 15 - sl * 2, 285 + sl * 4), Color(0.4, 0.42, 0.42), 2)
+			# code tag (click it or the pipe)
+			_ink_rect(self, Rect2(x - 42, 312, 84, 42), Color(0.9, 0.5, 0.18) if picked else PAPER)
+			_text(self, Vector2(x - 42, 342), s, 24, INK, 84)
 
 ## HACK: 8 numbered breakers, each wired down to its bus (Lift / Pump / Fan); jumpers drawn as orange wires.
 class Wiring extends Ink:
@@ -826,18 +802,15 @@ class Wiring extends Ink:
 			_ink_rect(self, Rect2(mid.x - 60, mid.y - 9, 120, 18), Color(0.95, 0.6, 0.2), 2)
 			_text(self, Vector2(mid.x - 60, mid.y + 6), t, 14, INK, 120)
 
-## Patch-in: drag a signal line from the VAN tap-in point to the picked valve's MOTOR through the control board,
-## round the firewall blocks, dodging security sweeps (bars sliding along the corridors, a turning scanner). Touch one: line cut.
+## Patch-in: drag a signal line from the VAN tap-in point to the picked valve's MOTOR over the two firewall blocks,
+## timing it past two slow security sweeps (bars sliding up and down their lanes). Touch one: line cut.
 ## Runs on the van; the host only hears "patch" (accepted if it's the selected valve) or "patch_cut" (−0:03 live).
 class Tracer extends Ink:
 	const A := Vector2(30, 129)
 	const B := Vector2(312, 129)
-	const WALLS := [Rect2(92, 78, 18, 174), Rect2(170, 6, 18, 172), Rect2(248, 6, 18, 96), Rect2(248, 156, 18, 96)]
-	const PULSES := [[110.0, 170.0, 120.0, 0.0], [266.0, 334.0, 165.0, 0.5]]     # sweep bars: corridor x from/to, speed px/s, phase
-	const HUB := Vector2(218, 129)
-	const SCAN_R := 64.0
-	const SCAN_W := 0.55        # half-width of the scanner beam (rad)
-	const SAFE := [Vector2(30, 129), Vector2(50, 40), Vector2(140, 40), Vector2(140, 215), Vector2(218, 215), Vector2(218, 150), Vector2(257, 129), Vector2(312, 129)]
+	const WALLS := [Rect2(100, 74, 18, 176), Rect2(220, 74, 18, 176)]     # gaps over the top: wide lanes between
+	const PULSES := [[118.0, 220.0, 55.0, 0.0], [238.0, 332.0, 65.0, 0.5]]     # sweep bars: lane x from/to, speed px/s, phase
+	const SAFE := [Vector2(30, 129), Vector2(50, 38), Vector2(280, 38), Vector2(312, 129)]
 	var on_done: Callable
 	var on_cut: Callable
 	var target := ""
@@ -863,9 +836,6 @@ class Tracer extends Ink:
 		var d := fmod(t * p[2] + p[3] * span * 2.0, span * 2.0)
 		return Vector2((p[0] + p[1]) / 2.0, 14 + (d if d < span else span * 2.0 - d))
 
-	func scan_angle() -> float:
-		return t * 2.1
-
 	func hits(q: Vector2) -> bool:
 		if not Rect2(8, 8, size.x - 16, size.y - 16).has_point(q):
 			return true
@@ -877,8 +847,7 @@ class Tracer extends Ink:
 		for i in PULSES.size():
 			if q.x > PULSES[i][0] and q.x < PULSES[i][1] and absf(q.y - pulse_pos(i).y) < 11:
 				return true
-		var d := q - HUB
-		return d.length() < SCAN_R + 4 and absf(wrapf(d.angle() - scan_angle(), -PI, PI)) < SCAN_W
+		return false
 
 	func _process(delta: float) -> void:
 		if not is_visible_in_tree():
@@ -935,13 +904,6 @@ class Tracer extends Ink:
 		for i in PULSES.size():     # security sweeps: a bar sliding up and down its corridor
 			var y := pulse_pos(i).y
 			_ink_rect(self, Rect2(PULSES[i][0] + 3, y - 5, PULSES[i][1] - PULSES[i][0] - 6, 10), Color(0.95, 0.3, 0.2), 3)
-		var pa := PackedVector2Array([HUB])     # scanner beam
-		for k in 9:
-			pa.append(HUB + Vector2.from_angle(scan_angle() - SCAN_W + SCAN_W * 2 * k / 8.0) * SCAN_R)
-		draw_colored_polygon(pa, Color(0.95, 0.3, 0.2, 0.45))
-		draw_arc(HUB, SCAN_R, 0, TAU, 40, Color(0.85, 0.25, 0.18, 0.35), 2)
-		draw_circle(HUB, 8, INK)
-		draw_circle(HUB, 5, Color(0.95, 0.3, 0.2))
 		# tap-in point and the valve motor
 		draw_circle(A, 16, INK)
 		draw_circle(A, 12, Color(0.3, 0.7, 0.75))

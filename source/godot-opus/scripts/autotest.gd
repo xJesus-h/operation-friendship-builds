@@ -88,7 +88,7 @@ func run(boot: Node) -> void:
 	g.in_e = true
 	adv(2.5)
 	ok(g.state == S.PIPE, "releasing E resets the hold")
-	adv(0.6)   # E still held a moment past the lift: must not bleed the tap the agent stands under
+	adv(0.6)   # E still held a moment past the lift: must not brace the wheel the agent stands under
 	g.in_e = false
 	ok(g.pipe_lifted and g.state == S.VENTS, "hold E 3 s lifts the pipe")
 	adv(2.0)
@@ -113,64 +113,63 @@ func run(boot: Node) -> void:
 		su0[sr] = true
 	ok(serials.size() == 9 and su0.size() == 9, "9 different serials stencilled on the vents")
 	var vv: Dictionary = g.door.partner_view["vents"]
-	ok(not vv.has("leak") and vv["mains"].size() == 3 and vv["mains"][0].size() == 3 and vv["bleed"].size() == 3
-		and g.door.agent_view["vents"].has("leak"), "van has the manifold (3 mains x 3 serials + bleed taps), only the agent knows the leak")
+	ok(not vv.has("leak") and vv["pipes"] == serials and g.door.agent_view["vents"].has("leak"),
+		"van has the 9 codes in room order, only the agent knows the leak")
 	adv(4.5)
-	ok(g.hud.dialog_lbl.text == Bot.VENT_CALL, "solo bot asks for the serial of the pouring pipe")
-	ok(g.hud.steps_lbl.text.begins_with("○ Agent: read out the pouring"), "tutorial step card on the agent HUD")
+	ok(g.hud.dialog_lbl.text == Bot.VENT_CALL, "solo bot asks for the code of the pouring pipe")
+	ok(g.hud.steps_lbl.text.begins_with("○ Agent: read the pouring"), "tutorial step card on the agent HUD")
+	ok(g.steps().size() == 4, "vents: 4 steps")
 	var leak: int = g.vent_correct
-	var vm: int = DoorData.main_of(leak - 1)
-	var vo: int = Game.overflow_of(vm)
+	var lp: Vector3 = g.world.vent_info[leak - 1]["pos"]
 	var t: float = g.time_left
 	ok(not g.van_request("select", "ZZ-Z") and near(g.time_left, t - 3.0), "unknown valve: -3 s")
-	# valve is seized while its main is live
 	ok(g.drill == "" and g.van_request("select", g.door.leak_serial()) and not g.van_request("crank", PI) and g.crank == 0.0 and "NO MOTOR LINK" in g.caption,
 		"solo: no valve practice; van selects the valve, but the wheel is refused until it patches into the motor")
 	ok(not g.van_request("patch", "ZZ-Z") and g.patched == "" and g.van_request("patch", g.door.leak_serial()) and g.snapshot()["patched"] == g.sel,
 		"host only accepts a patch into the selected valve's motor")
-	ok(not g.van_request("crank", PI), "patched in, van drags the wheel")
-	adv(1.0)
-	ok(g.crank == 0.0 and "WON'T BUDGE" in g.caption, "seized: crank does nothing while its main is live")
-	ok(g.van_request("main", vm) and not g.main_open[vm] and g.snapshot()["steps"][1][1], "van shuts the main (step 2 ticks)")
-	# shut main backs pressure into the next one; the first burst is a free practice
-	t = g.time_left
-	ok(near(g.pressure[vo], Game.PRESS_START), "overflow main starts at normal pressure")
-	adv(10.1)
-	ok(g.vent_bursts == 0 and near(g.time_left, t - 10.1) and "PRACTICE" in g.caption and g.pressure[vo] < 0.6,
-		"overflow main reaches red: first burst is a free practice")
-	# the agent bleeds the overflow main's tap
-	var bi: int = g.door.agent_view["vents"]["serials"].find(vv["bleed"][vo])
-	var bp2: Vector3 = g.world.vent_info[bi]["pos"]
-	g.player.position = Vector3(bp2.x, 0, bp2.z)
+	ok(g.snapshot()["steps"][2][1] and not g.snapshot()["steps"][3][1], "patched in: step 3 ticks")
+	ok(not g.van_request("crank", PI) and g.crank == 0.0 and "WHEEL SLIPS" in g.caption, "patched in, but the wheel slips while nobody braces it")
+	var other: int = leak % 9          # vent index of another pipe (0-8)
+	var op: Vector3 = g.world.vent_info[other]["pos"]
+	g.player.position = Vector3(op.x, 0, op.z)
 	g.in_e = true
-	var pr0: float = g.pressure[vo]
-	adv(1.0)
-	ok(g.bleeding == vo and g.pressure[vo] < pr0 and "BLEEDING" in g.caption, "agent holds E under the bleed tap: pressure falls")
-	# wrong valve on the shut main: that healthy pipe floods
-	var w1: int = vm * 3 + 1 if vm * 3 + 1 != leak else vm * 3 + 2
+	adv(0.1)
+	ok(not g.bracing and not g.van_request("crank", PI) and g.crank == 0.0, "agent holding E under a different pipe: still slips")
+	g.player.position = Vector3(lp.x, 0, lp.z)
+	adv(0.1)
+	ok(g.bracing and g.snapshot()["bracing"] and g.prompt()["text"].begins_with("HOLD E") and "BRACE" in g.caption,
+		"agent holds E under the selected pipe: braced (prompt + van sees it)")
+	ok(g.van_request("crank", PI) and near(g.crank, PI / Game.CRANK_RAD), "braced: the wheel turns")
+	g.in_e = false
+	adv(0.1)
+	ok(not g.bracing and not g.van_request("crank", PI) and near(g.crank, PI / Game.CRANK_RAD), "agent lets go: it slips again, progress kept")
+	# wrong valve: that healthy pipe bursts
+	var w1: int = other + 1
 	t = g.time_left
 	var lvl: float = g.water_level
 	g.van_request("select", g.door.serial_of(w1))
-	ok(g.patched == "", "selecting another valve drops the motor link")
+	ok(g.patched == "" and g.crank == 0.0, "selecting another valve drops the motor link")
 	g.van_request("patch", g.door.serial_of(w1))
+	g.player.position = Vector3(op.x, 0, op.z)
+	g.in_e = true
+	adv(0.1)
 	g.van_request("crank", Game.CRANK_RAD)
-	adv(10.05)
-	var wp: Vector3 = g.world.vent_info[w1 - 1]["pos"]
-	ok(g.vent_bursts == 1 and absf(g.time_left - (t - 10.05 - 5.0)) < 0.06 and g.water_level > lvl + Game.WATER_SURGE * 0.9
-		and Vector2(g.world.pours[1].position.x - wp.x, g.world.pours[1].position.z - wp.z).length() < 0.3,
+	ok(g.wrong_vents == 1 and absf(g.time_left - (t - 0.1 - 5.0)) < 0.06 and g.water_level > lvl + Game.WATER_SURGE * 0.9
+		and Vector2(g.world.pours[1].position.x - op.x, g.world.pours[1].position.z - op.z).length() < 0.3 and not g.vent_shut,
 		"wrong valve cranked shut: -5 s, water surges, a second pour")
 	ok(g.hud.dialog_lbl.text.ends_with(Bot.VENT_WRONG), "wrong valve partner line")
 	g.in_e = false
-	g.van_request("main", vm)
-	# solo flow: the agent reads the pouring serial (key), the bot works the manifold and tells him the bleed tap
-	t = g.time_left
+	# solo flow: the agent reads the pouring code (key), the bot picks + patches in and asks him to brace
 	key(KEY_0 + leak)
-	ok(g.door.leak_serial() in g.caption, "solo: number key reads that vent's serial out")
+	ok(g.door.leak_serial() in g.caption, "solo: number key reads that vent's code out")
 	adv(2.0)
-	ok(g.sel == g.door.leak_serial() and not g.main_open[vm] and g.door.partner_view["vents"]["bleed"][vo] in g.hud.dialog_lbl.text,
-		"bot selects it, shuts its main, names the bleed tap")
+	ok(g.sel == g.door.leak_serial() and g.patched == g.sel and g.crank == 0.0 and g.hud.dialog_lbl.text == Bot.BRACE % g.sel,
+		"bot selects it, patches in and asks him to hold the wheel (slips till he does)")
+	g.player.position = Vector3(lp.x, 0, lp.z)
+	g.in_e = true
 	adv(10.5)
-	ok(g.vent_shut and g.state == S.ELEVATOR and g.main_open == [true, true, true], "bot cranks the seized valve shut: mains reopen, on to the lift")
+	g.in_e = false
+	ok(g.vent_shut and g.state == S.ELEVATOR, "agent braces, bot cranks the valve shut: on to the lift")
 	ok(g.hud.dialog_lbl.text == Bot.VENT_RIGHT, "right vent partner line")
 	adv(6.0)
 	ok(g.world.water.position.y < 0.2 and not g.world.sprinklers[0].visible and not g.world.pours[0].visible, "sprinklers + pouring stop, water drops")
@@ -418,6 +417,14 @@ func run(boot: Node) -> void:
 	g.solve_dials()
 	key(KEY_TAB)
 	ok(g.hud.door_panel.visible, "Tab brings the close-up back")
+	var dp = g.hud.door_panel
+	dp.open_zoom(2)
+	var dz2: int = g.dial_pos[2]
+	dp.zoom_btns[1].pressed.emit()
+	ok(dp.zoom.visible and g.dial_pos[2] == posmod(dz2 + 1, 5) and dp.zoom_pick.sym_id == g.door.agent_view["rounds"][g.door_step]["dials"][2][g.dial_pos[2]], "dial pop-up: turns that dial and shows its pick big")
+	dp.zoom_btns[0].pressed.emit()
+	dp.close_zoom()
+	ok(not dp.zoom.visible and g.dial_pos[2] == dz2, "pop-up turns back and closes")
 	g.hud.door_panel.lever.pressed.emit()   # through the real lever button
 	ok(g.door_step == 1 and not g.door_open, "all 4 dials on target + lever = sync 1")
 	ok(g.dial_pos == rounds[1]["start"], "after a sync the dials reshuffle to round 2")
@@ -604,3 +611,4 @@ func run(boot: Node) -> void:
 	ok(m and not AudioServer.is_bus_mute(0), "sound: M mutes everything")
 	print("FABLE TEST: ALL PASS" if fails == 0 else "FABLE TEST: %d FAILED" % fails)
 	get_tree().quit(1 if fails > 0 else 0)
+

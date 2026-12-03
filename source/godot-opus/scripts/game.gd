@@ -5,8 +5,8 @@ extends Node3D
 ## All game time goes through tick(delta) so the headless auto-test can drive it.
 ## Controls: WASD, mouse look, E / hold E, C or Ctrl (hold) crouch, Space jump
 ## (Space skips the cold open in INTRO only), P ping the van, R restart.
-## Vents (valve manifold): the agent reads the pouring pipe's serial and bleeds taps (hold E under a vent);
-## the van selects the valve, shuts its main and drags the crank wheel round. Lift panel: the agent flips breakers 1-8, the van
+## Vents: the agent reads the pouring pipe's code; the van clicks that pipe, traces a line into its valve motor
+## and drags the crank wheel round while the agent holds E on the pipe's hand-wheel. Lift panel: the agent flips breakers 1-8, the van
 ## has the wiring (buses + jumpers) and only sees meters. Both beats show a live step card (steps()).
 ## V6 co-op: this node is the HOST and the only judge. The van (network client, the solo bot, or a test)
 ## only sends requests through van_request(); the van only ever receives door.partner_view + snapshot().
@@ -69,22 +69,16 @@ var code_ok := false         # lift panel solved: LIFT bus all on, PUMP bus all 
 var flips := 0               # breakers flipped by the agent
 var trips := 0               # master trips (panel reset)
 var lamps0: Array = []       # the dealt lamp states (a trip resets to these)
-# vents: valve manifold (host state)
-const PRESS_START := 0.5
-const PRESS_RISE := 0.05     # per second, on the main that a shut main overflows into
-const PRESS_BLEED := 0.2     # per second while the agent holds that main's bleed tap
-const CRANK_RAD := TAU * 4.0  # radians of wheel drag (4 turns) to shut the seized valve
+# vents (host state)
+const CRANK_RAD := TAU * 4.0  # radians of wheel drag (4 turns) to shut the valve
 const PATCH_PENALTY := 3.0   # van's trace line touched a security sweep
 const TEST_VALVE := "TEST"    # practice valve / breaker 0: first run only, clock stopped (drill)
-var main_open := [true, true, true]
-var pressure := [PRESS_START, PRESS_START, PRESS_START]
 var sel := ""                # the valve the van selected
 var patched := ""            # the valve whose remote motor the van has hacked into (trace game); the crank needs it
 var crank := 0.0
 var drill := ""              # "valve" / "breaker" while a first-run practice holds the clock
-var bleeding := -1           # main the agent is bleeding (-1 = none)
-var bled_ever := false
-static var practiced := {}   # first burst / first trip per app run is free (tutorial)
+var bracing := false         # the agent holds E on the selected pipe's hand-wheel (the crank needs it)
+static var practiced := {}   # first trip per app run is free; drills done (tutorial)
 var lift_p := 0.0            # lift brake pressure 0..1
 var lift_hold := false       # the van is pressing HOLD
 var lift_held := false
@@ -123,8 +117,7 @@ var cut: RefCounted          # real-time intro director (same room, same models)
 
 var pipe_lifted := false
 var vent_shut := false
-var wrong_vents := 0
-var vent_bursts := 0           # other room pipes the van burst with a wrong serial
+var wrong_vents := 0           # wrong valves cranked shut
 var vent_correct := 1          # the burst vent (1-9), new every run; water pours from it
 var vent_called := false
 var puff := 0.0
@@ -154,7 +147,7 @@ var route_shimmied := false
 var route_said := {}
 var water_level := WATER_START
 var breath := 1.0
-var e_spent := false           # the E hold that lifted the pipe: no bleed until E is let go
+var e_spent := false           # the E hold that lifted the pipe: no brace until E is let go
 var water_warned := false
 
 func _ready() -> void:
@@ -305,9 +298,11 @@ func prompt() -> Dictionary:
 			return {"id": "pipe", "text": "Hold E — Lift the pipe", "hold": PIPE_HOLD}
 		S.VENTS:
 			var v := vent_under()
-			if v >= 0:
-				return {"id": "", "text": "Hold E — bleed tap on %s?" % door.serial_of(v + 1), "hold": 0.0}
-			return {"id": "", "text": "Read the POURING pipe's serial to the van" if coop else "Press 1–9 — read that vent's serial to the van", "hold": 0.0}
+			if v >= 0 and sel == door.serial_of(v + 1) and patched == sel:
+				return {"id": "", "text": "HOLD E on %s's wheel — the van is cranking it" % sel, "hold": 0.0}
+			if patched != "" and patched == sel:
+				return {"id": "", "text": "Stand under %s and HOLD E on its wheel" % sel, "hold": 0.0}
+			return {"id": "", "text": "Read the pouring pipe's code to the van" if coop else "Press the pouring pipe's number (1–9) to read its code", "hold": 0.0}
 		S.ELEVATOR:
 			if not side_open and near(World.POS_SIDE_DOOR, 2.2):
 				if not code_ok:
@@ -388,7 +383,7 @@ func _do(id: String) -> void:
 			pipe_lifted = true
 			e_spent = true
 			_set_state(S.VENTS)
-			objective = "FIND THE POURING PIPE — READ ITS SERIAL TO THE VAN"
+			objective = "FIND THE POURING PIPE — READ ITS CODE TO THE VAN"
 			_start_drill("valve")
 			say(Bot.PIPE, 4.0)
 			water_warned = false
@@ -501,11 +496,10 @@ func _stumble() -> void:
 	set_caption("[YOU CLIP THE PIPE AND STUMBLE]  −0:03", 3.0)
 	say(Bot.JUMP_FAIL, 3.0)
 
-## Tests / boot / sim shortcut: select vent n's valve, shut its main and turn it at once.
+## Tests / boot shortcut: select vent n's valve and turn it at once.
 func press_vent(n: int) -> void:
 	if state != S.VENTS or not select_valve(door.serial_of(n)):
 		return
-	main_open[DoorData.main_of(n - 1)] = false
 	_valve_shut(n)
 
 ## Solo agent only: the key stands in for the agent's voice reading vent n's serial to the bot.
@@ -551,7 +545,7 @@ func select_valve(serial: String) -> bool:
 		return false
 	if drill == "valve":
 		if serial != TEST_VALVE:
-			set_caption("[PRACTICE FIRST — select TEST and turn the wheel]", 2.0)
+			set_caption("[PRACTICE FIRST — click TEST]", 2.0)
 			return false
 		sel = serial
 		patched = ""
@@ -566,49 +560,15 @@ func select_valve(serial: String) -> bool:
 	crank = 0.0
 	return true
 
-## Van: toggle main m. A shut main stops its 3 vents but backs pressure up into the next main.
-func toggle_main(m: int) -> bool:
-	if state != S.VENTS or m < 0 or m > 2:
-		return false
-	main_open[m] = not main_open[m]
-	if main_open[m]:
-		pressure[m] = PRESS_START
-	set_caption("[CLUNK — MAIN %s %s]" % ["ABC"[m], "OPEN" if main_open[m] else "SHUT"], 2.0)
-	return true
-
-static func overflow_of(m: int) -> int:
-	return (m + 1) % 3
-
-func _tick_vents(d: float) -> void:
+## Is the agent holding E under the selected, patched-in pipe? Its valve only turns while he braces the hand-wheel.
+func _tick_vents() -> void:
 	var v := vent_under()
-	var b := -1
-	if in_e and not e_spent and v >= 0:
-		var m := DoorData.main_of(v)
-		if main_open[m] and door.serial_of(v + 1) == door.partner_view["vents"]["bleed"][m]:
-			b = m
-	if in_e and not e_spent and v >= 0 and b != bleeding:
-		if b >= 0:
-			set_caption("[HISS — BLEEDING MAIN %s]" % "ABC"[b], 2.0)
-		else:
-			set_caption("[NOTHING — no bleed tap on this one]", 2.0)
-	bleeding = b
-	bled_ever = bled_ever or b >= 0
-	for m in 3:
-		if not main_open[m]:
-			pressure[m] = 0.0
-			continue
-		for o in 3:
-			if not main_open[o] and overflow_of(o) == m:
-				pressure[m] += PRESS_RISE * d
-		if bleeding == m:
-			pressure[m] -= PRESS_BLEED * d
-		pressure[m] = clampf(pressure[m], 0.0, 1.0)
-		if pressure[m] >= 1.0:
-			pressure[m] = PRESS_START
-			if not _practice("burst"):
-				_wrong_pipe(m * 3, "[A PIPE ON MAIN %s BURSTS — WATER SURGES]  −0:05" % "ABC"[m])
+	var b: bool = in_e and not e_spent and v >= 0 and sel == door.serial_of(v + 1) and patched == sel
+	if b and not bracing:
+		set_caption("[YOU BRACE THE WHEEL — the van can crank]", 2.0)
+	bracing = b
 
-## Van dragged the crank wheel rad radians clockwise. The selected valve turns only once its main is shut.
+## Van dragged the crank wheel rad radians clockwise. A real valve turns only while the agent braces it.
 func crank_by(rad: float) -> bool:
 	if state != S.VENTS or sel == "" or rad <= 0.0:
 		return false
@@ -616,8 +576,10 @@ func crank_by(rad: float) -> bool:
 		set_caption("[NO MOTOR LINK — the van has to patch in first]", 2.5)
 		return false
 	var n: int = 0 if sel == TEST_VALVE else door.valve(sel)
-	if n > 0 and main_open[DoorData.main_of(n - 1)]:
-		set_caption("[THE WHEEL WON'T BUDGE — ITS MAIN IS STILL LIVE]", 2.5)
+	if n > 0 and not bracing:
+		var cap := "[THE WHEEL SLIPS — the agent must hold E on %s's wheel]" % sel
+		if caption != cap or caption_t <= 0.0:     # the crank streams in: don't re-cue every frame
+			set_caption(cap, 2.5)
 		return false
 	if n > 0:
 		world.turn_valve(n - 1, rad)
@@ -634,7 +596,6 @@ func crank_by(rad: float) -> bool:
 	return true
 
 func _wrong_pipe(i: int, cap: String) -> void:
-	vent_bursts += 1
 	wrong_vents += 1
 	time_left -= VENT_PENALTY
 	puff = 1.0
@@ -651,14 +612,13 @@ func _valve_shut(n: int) -> void:
 	if door.check_vent(n):
 		vent_shut = true
 		time_left += STAGE_BONUS
-		main_open = [true, true, true]
 		world.vents[n - 1].material_override.albedo_color = Color(0.3, 0.9, 0.4)
 		set_caption("[THE ROAR STOPS — WATER DRAINING]")
-		log_van("LINE %s SEALED — mains back on. (+0:30)" % sel)
+		log_van("LINE %s SEALED. (+0:30)" % sel)
 		say(Bot.VENT_RIGHT, 4.0)
 		_enter_elevator()
 		return
-	_wrong_pipe(n - 1, "[VALVE %s SHUT — WRONG PIPE, PRESSURE SPIKES]  −0:05" % sel)
+	_wrong_pipe(n - 1, "[VALVE %s SHUT — WRONG PIPE, IT BURSTS]  −0:05" % sel)
 
 ## Agent at the panel: flip breaker n (1-8). Host rules: door.flip / tripped / solved.
 func flip_breaker(n: int) -> bool:
@@ -698,19 +658,18 @@ func flip_breaker(n: int) -> bool:
 ## Tutorial card: the current beat's steps, ticked live (both screens).
 func steps() -> Array:
 	if drill == "valve":
-		return [["Practice (clock paused) — Van: click the TEST valve", sel == TEST_VALVE],
-			["Van: trace the line to its motor, dodging the red sweeps", sel == TEST_VALVE and patched == sel],
+		return [["Practice (clock paused) — Van: click TEST", sel == TEST_VALVE],
+			["Van: drag a line from VAN to MOTOR, miss the red bars", sel == TEST_VALVE and patched == sel],
 			["Van: drag the wheel round in circles", crank > 0.0]]
 	if drill == "breaker":
 		return [["Practice (clock paused) — Agent: walk to the breaker panel", near(World.POS_BREAKERS, 1.6)],
 			["Agent: press 0 to flip the TEST breaker", false], ["Van: listen for the click — then the clock starts", false]]
 	match state:
 		S.VENTS:
-			return [["Agent: read out the pouring pipe's code", sel != ""],
-				["Van: click that valve, then shut its main", main_open.has(false)],
-				["Van: trace the line to its motor", patched != ""],
-				["Agent: hold E under the bleed tap the van names", bled_ever],
-				["Van: spin the wheel until the valve closes", vent_shut]]
+			return [["Agent: read the pouring pipe's code to the van", sel != ""],
+				["Van: click the pipe with that code", sel != ""],
+				["Van: drag a line from VAN to MOTOR", patched != "" and patched == sel],
+				["Agent: hold E on that pipe's wheel · Van: crank it round", vent_shut]]
 		S.ELEVATOR:
 			if code_ok:
 				return []
@@ -935,8 +894,7 @@ func _tick_play(d: float) -> void:
 
 	match state:
 		S.VENTS:
-			if drill == "":
-				_tick_vents(d)
+			_tick_vents()
 			if not vent_called and dialog_hold <= 0.0:
 				vent_called = true
 				say(bot.vent_call(), 6.0)
@@ -1044,6 +1002,8 @@ func _tick_visuals(d: float) -> void:
 		hands.set_pose("pinch")
 	elif has_crowbar and not jammed:
 		hands.set_pose("crowbar")
+	elif bracing:
+		hands.set_pose("heave", 0.01)          # both hands on the pipe's wheel
 	elif state == S.VENTS:
 		hands.set_pose("ready")
 	else:
@@ -1102,8 +1062,6 @@ func van_request(kind: String, arg = null) -> bool:
 	match kind:
 		"select":
 			return select_valve(str(arg))
-		"main":
-			return toggle_main(int(arg))
 		"crank":
 			return crank_by(float(arg))
 		"patch":
@@ -1158,8 +1116,8 @@ func log_van(t: String) -> void:
 
 ## What the van is sent ~10x a second: state + telemetry. Never agent_view.
 func snapshot() -> Dictionary:
-	return {"state": S.keys()[state], "t": time_left, "vent_shut": vent_shut, "wrong_vents": wrong_vents, "vent_bursts": vent_bursts,
-		"mains": main_open.duplicate(), "pressure": pressure.duplicate(), "sel": sel, "patched": patched, "crank": crank, "drill": drill, "bleeding": bleeding,
+	return {"state": S.keys()[state], "t": time_left, "vent_shut": vent_shut, "wrong_vents": wrong_vents,
+		"sel": sel, "patched": patched, "crank": crank, "drill": drill, "bracing": bracing,
 		"steps": steps(), "meters": door.meters(), "trips": trips, "flips": flips,
 		"code_ok": code_ok, "side_open": side_open,
 		"lift_p": lift_p, "lift_hold": lift_hold, "lift_held": lift_held, "groans": groans,

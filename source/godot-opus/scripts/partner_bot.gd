@@ -10,10 +10,10 @@ const World := preload("res://scripts/world.gd")
 
 const WAKE := "Hey — HEY! Open your eyes! Can you hear me? You're pinned and the water's coming in FAST. Do NOT pass out on me!"
 const WATER_PINNED := "It's at your chin — LIFT that pipe! Hold it, push, NOW!"
-const PIPE := "You're out — good, GOOD. Nine vents over you, one of them is pouring. Read me its serial and I'll close the valve!"
-const VENT_CALL := "Which pipe is pouring? Read me its serial — press 1-9 for that vent. I'll shut its main and crank it."
-const BLEED := "Main %s is shut — it's backing up into main %s! Bleed tap there is %s: stand under it and HOLD E!"
-const WATER_STANDING := "It's up to your chest! Find that serial — GO!"
+const PIPE := "You're out — good, GOOD. Nine vents over you, one of them is pouring. Read me its code and I'll close the valve!"
+const VENT_CALL := "Which pipe is pouring? Read me its code — press 1-9 for that vent."
+const BRACE := "I'm on %s's motor. Stand under it and HOLD E on its wheel while I crank!"
+const WATER_STANDING := "It's up to your chest! Find that code — GO!"
 const VENT_WRONG := "That wasn't it — I opened the wrong valve, another pipe's blown! Read it again, slower!"
 const VENT_RIGHT := "THAT'S it — water's stopping! Don't celebrate. Corridor. MOVE."
 const ELEVATOR := "Elevator's dropping! I've got the panel wiring: get to the breakers by the side door and read me the lamps (1-8)."
@@ -72,13 +72,7 @@ func tick(g, d: float) -> void:
 				valve = ""
 				return
 			g.van_request("patch", valve)           # the bot is the van: it patches into the motor at once
-			var m := DoorData.main_of(n - 1)
-			for k in 3:
-				if not g.main_open[k]:
-					g.van_request("main", k)        # reopen anything left shut
-			g.van_request("main", m)
-			var o: int = g.overflow_of(m)
-			g.say(BLEED % ["ABC"[m], "ABC"[o], view["vents"]["bleed"][o]], 6.0)
+			g.say(BRACE % valve, 6.0)
 			cranking = true
 	if cranking:
 		g.van_request("crank", d * CRANK_SPEED)
