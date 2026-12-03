@@ -300,6 +300,8 @@ func prompt() -> Dictionary:
 			var v := vent_under()
 			if v >= 0 and sel == door.serial_of(v + 1) and patched == sel:
 				return {"id": "", "text": "HOLD E on %s's wheel — the van is cranking it" % sel, "hold": 0.0}
+			if patched != "" and patched == sel:
+				return {"id": "", "text": "Stand under %s and HOLD E on its wheel" % sel, "hold": 0.0}
 			return {"id": "", "text": "Read the pouring pipe's code to the van" if coop else "Press the pouring pipe's number (1–9) to read its code", "hold": 0.0}
 		S.ELEVATOR:
 			if not side_open and near(World.POS_SIDE_DOOR, 2.2):
