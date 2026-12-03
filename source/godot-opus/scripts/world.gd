@@ -70,6 +70,8 @@ const FlameShader := preload("res://shaders/flame.gdshader")
 const SmokeShader := preload("res://shaders/smoke.gdshader")
 const WallShader := preload("res://shaders/wall.gdshader")
 const PropPaint := preload("res://shaders/prop_paint.gdshader")
+const StoneGrime := preload("res://shaders/stone_grime.gdshader")
+const GlowFlicker := preload("res://shaders/glow_flicker.gdshader")
 # V5b: surfaces painted with the cutscene's own artwork (crops of the video frames, art/tex/)
 const TEX := {
 	"wall": preload("res://art/tex/wall.png"), "ceiling": preload("res://art/tex/ceiling.png"),
@@ -177,7 +179,7 @@ func build() -> void:
 	env.background_color = Color(0.02, 0.02, 0.04)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.4, 0.55, 0.65)
-	env.ambient_light_energy = 0.7
+	env.ambient_light_energy = 0.55   # darker grade; painted surfaces carry their own light
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.12, 0.11, 0.11)
 	env.fog_density = 0.05
@@ -502,6 +504,57 @@ func _gate(stone: Color, dark: Color, teal: Color) -> void:
 		var ey := box(Vector3(23.28, 2.86, e * 0.09), Vector3(0.02, 0.06, 0.14), dark, false)
 		ey.rotation.x = e * 0.45
 		box(Vector3(23.27, 2.86, e * 0.09), Vector3(0.01, 0.02, 0.05), teal, false, 2.0)
+	_gate_age(stone, dark, teal)
+
+## Make the gate sit in the facility: grimy stone, tired flickering teal, conduits and cables
+## run into the frame, and a rubble/dust trail on the water in front. Visual only.
+func _gate_age(stone: Color, dark: Color, teal: Color) -> void:
+	var nodes: Array = get_children()
+	for n in living_door.get_children():   # the slab and its long teal veins (not sync lights, pointers or the core)
+		if n is MeshInstance3D and n.material_override is StandardMaterial3D and n.mesh is BoxMesh:
+			var c: Color = n.material_override.albedo_color
+			if c == stone or (c == teal and n.mesh.size[n.mesh.size.max_axis_index()] > 0.5):
+				nodes.append(n)
+	for n in nodes:
+		if not (n is MeshInstance3D and n.material_override is StandardMaterial3D):
+			continue
+		var gp: Vector3 = n.global_position
+		if gp.x < 22.6 or abs(gp.z) > 2.3:
+			continue
+		var m: StandardMaterial3D = n.material_override
+		var sm := ShaderMaterial.new()
+		if m.albedo_color == stone or m.albedo_color == dark:
+			sm.shader = StoneGrime
+			sm.set_shader_parameter("base", m.albedo_color)
+		elif m.albedo_color == teal and m.emission_enabled:
+			sm.shader = GlowFlicker
+			sm.set_shader_parameter("col", teal)
+			sm.set_shader_parameter("energy", m.emission_energy_multiplier * 0.55)
+		else:
+			continue
+		sm.next_pass = m.next_pass   # keep the ink outline
+		n.material_override = sm
+	var pipe := Color(0.42, 0.4, 0.36)
+	for s in [-1.0, 1.0]:
+		cyl(Vector3(23.42, 1.45, s * 1.98), 0.05, 2.9, pipe, true)          # conduit up the outer jamb
+		for y in [0.5, 1.4, 2.3]:
+			box(Vector3(23.47, y, s * 1.98), Vector3(0.06, 0.05, 0.14), RUST, true)   # brackets
+		for k in 2:   # cable pair along the ceiling into the lintel, ends in a junction box
+			var cb := cyl(Vector3(21.6, 2.93 - k * 0.07, s * (0.75 + k * 0.08)), 0.022, 3.5, Color(0.08, 0.08, 0.09), false)
+			cb.rotation.z = PI / 2
+		box(Vector3(23.38, 2.88, s * 0.8), Vector3(0.08, 0.16, 0.2), Color(0.45, 0.47, 0.5), true)
+	var sag := cyl(Vector3(23.3, 2.4, -1.45), 0.02, 0.9, Color(0.08, 0.08, 0.09), false)   # one loose cable hanging off the lintel
+	sag.rotation.x = 0.35
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 23
+	for k in 14:   # rubble poking out of the flood, thickest at the gate
+		var x := rng.randf_range(21.4, 23.25)
+		var sz := rng.randf_range(0.04, 0.09) * (0.6 + (x - 21.4) * 0.35)
+		var r := box(Vector3(x, 0.27, rng.randf_range(-1.3, 1.3)), Vector3(sz, sz, sz * 1.3), Color(0.3, 0.29, 0.27) if k % 3 else Color(0.22, 0.21, 0.2), true)
+		r.rotation = Vector3(rng.randf(), rng.randf(), rng.randf())
+	for k in 6:   # stone dust floating on the water
+		var d := box(Vector3(rng.randf_range(21.8, 23.2), 0.315, rng.randf_range(-1.0, 1.0)), Vector3(rng.randf_range(0.3, 0.7), 0.004, rng.randf_range(0.2, 0.5)), Color(0.3, 0.29, 0.27, 0.3))
+		d.rotation.y = rng.randf() * PI
 
 ## A half-ruined stone alien head on the floor: tall cranium of cubes with chunks missing.
 func _alien_head(o: Vector3, s: float, stone: Color, dark: Color, teal: Color) -> void:
