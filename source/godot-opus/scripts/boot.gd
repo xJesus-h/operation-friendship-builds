@@ -152,7 +152,7 @@ func _shots() -> void:
 	game.hold_t = 0.0
 	await _snap("1b_water_rising")
 	game._do("pipe")
-	game.press_vent(game.vent_correct)
+	game.seal_vents()
 	game.side_open = true
 	game.has_crowbar = true
 	game.hands.crowbar.visible = true
@@ -188,7 +188,7 @@ func _handshots() -> void:
 	game.test_mode = true
 	game.skip_intro()
 	game._do("pipe")
-	game.press_vent(game.vent_correct)
+	game.seal_vents()
 	for i in 40:
 		game.tick(0.05)
 	game.set_process(false)
@@ -204,7 +204,7 @@ func _routeshots() -> void:
 	game.test_mode = true
 	game.skip_intro()
 	game._do("pipe")
-	game.press_vent(game.vent_correct)
+	game.seal_vents()
 	game.side_open = true
 	for i in 20:
 		game.tick(0.05)
@@ -307,7 +307,7 @@ func _corridorshots() -> void:
 	game.test_mode = true
 	game.skip_intro()
 	game._do("pipe")
-	game.press_vent(game.vent_correct)
+	game.seal_vents()
 	for i in 30:
 		game.tick(0.05)
 	game.set_process(false)
@@ -321,7 +321,8 @@ func _corridorshots() -> void:
 	await _snap("corridor_2_elevator")
 	get_tree().quit()
 
-## Dev tool: `-- --minishots` — valve manifold + breaker wiring, agent view and the van screen (co-op, first run).
+## Dev tool: `-- --minishots` — the vents (pipe map, pumps, valve bank + gauges) + breaker wiring, agent view and
+## the van screen (co-op, first run).
 func _minishots() -> void:
 	game.test_mode = true
 	game.coop = true
@@ -338,34 +339,49 @@ func _minishots() -> void:
 	layer.add_child(ui)
 	ui.setup(v, self, false)
 	await _snap("mini_van_vents_practice")
-	game.van_request("select", Game.TEST_VALVE)
-	game.van_request("patch", Game.TEST_VALVE)
-	game.van_request("crank", Game.CRANK_RAD)
+	game.turn_handle(game.door.right_handle(true))     # practice: TEST handle, then pump 1 into the green
+	ui.pumps.set_value(0, game.pump_target(0))
+	for i in 60:
+		game.tick(0.05)
 	var leak: int = game.vent_correct
-	game.van_request("select", game.door.leak_serial())
-	game.tick(0.1)
-	ui.show_screen("VENTS")
-	await _snap("mini_van_vents_trace")
-	game.van_request("patch", game.door.leak_serial())
-	var vp: Vector3 = game.world.vent_info[leak - 1]["pos"]
-	game.player.position = Vector3(vp.x, 0, vp.z)      # agent braces the wheel
-	game.in_e = true
-	game.tick(0.1)
-	game.van_request("crank", Game.CRANK_RAD * 0.4)
-	game.tick(0.1)
-	ui.show_screen("VENTS")
-	await _snap("mini_van_vents_crank")
+	var rh: int = game.door.right_handle()
+	v.poll()
+	ui.refresh()
+	ui.pipe_map.hover = leak - 1                         # the van traces the pouring vent's pipe
+	ui.pipe_map.queue_redraw()
+	await _snap("mini_van_vents_map")
 	layer.visible = false
-	game.player.position = Vector3(vp.x - 2.6, 0, vp.z + 0.4)
 	game.hands.visible = false
 	game.hud.dialog_lbl.text = ""   # shot skips the intro; clear its leftover wake line
+	var vp: Vector3 = game.world.vent_info[leak - 1]["pos"]
+	game.player.position = Vector3(vp.x - 2.6, 0, vp.z + 0.4)
 	game.tick(0.1)
 	game.cam.look_at(vp + Vector3(0, -0.5, 0))
-	await _snap("mini_agent_vents")
-	game.player.position = Vector3(vp.x, 0, vp.z)
-	game.tick(0.1)
-	game.van_request("crank", Game.CRANK_RAD)     # valve shut -> lift beat, TEST breaker practice
+	await _snap("mini_agent_vents_pour")
+	game.hands.visible = true
+	game.player.position = Vector3(World.HANDLE_XS[rh], 0, 3.45)
+	game.in_e = true
+	game.tick(0.8)                                       # half way through the hold: the handle is turning
+	game.cam.look_at(Vector3(4.0, 1.5, World.BANK_Z))
+	await _snap("mini_agent_handles")
+	game.tick(0.8)
 	game.in_e = false
+	game.player.position = Vector3(4.0, 0, 3.4)          # steps back to read all three gauges
+	for i in 10:
+		game.tick(0.05)
+	game.cam.look_at(Vector3(4.0, 1.6, World.BANK_Z))
+	await _snap("mini_agent_gauges")
+	layer.visible = true
+	ui.pumps.set_value(0, game.pump_target(0))           # van mid-balance: pump 1 in, 2 and 3 still out
+	ui.pumps.set_value(1, 0.3)
+	ui.refresh()
+	await _snap("mini_van_vents_pumps")
+	for i in 3:
+		ui.pumps.set_value(i, game.pump_target(i))
+	for i in 60:
+		game.tick(0.05)                                  # sealed -> lift beat, TEST breaker practice
+	layer.visible = false
+	game.hands.visible = false
 	game.player.position = World.POS_BREAKERS + Vector3(0.3, 0, 0.6)
 	game.tick(0.1)
 	game.cam.look_at(Vector3(11.75, 1.45, -1.97))
@@ -383,10 +399,7 @@ func _doorshots() -> void:
 	game.test_mode = true
 	game.skip_intro()
 	game._do("pipe")
-	game.van_request("select", Game.TEST_VALVE)   # first-run practice valve, then the real one
-	game.van_request("patch", Game.TEST_VALVE)
-	game.van_request("crank", Game.CRANK_RAD)
-	game.press_vent(game.vent_correct)
+	game.seal_vents()
 	for i in 30:
 		game.tick(0.05)
 	game.set_process(false)

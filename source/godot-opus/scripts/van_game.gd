@@ -49,19 +49,9 @@ func hold(on: bool) -> void:
 func ping() -> void:
 	request("ping")
 
-## VENTS: pick the valve the agent read out, trace into its motor, drag the crank wheel. The host judges it all.
-func select(serial: String) -> void:
-	request("select", serial)
-
-func crank(rad: float) -> void:
-	request("crank", rad)
-
-## Remote valve motor: the van's trace line reached the selected valve's motor (or a sweep cut it).
-func patch(serial: String) -> void:
-	request("patch", serial)
-
-func patch_cut() -> void:
-	request("patch_cut")
+## VENTS: pump slider i moved to v (0..1). Only the host sees the needles it drives.
+func pump(i: int, v: float) -> void:
+	request("pump", [i, v])
 
 ## Solo VAN only (the scripted agent can't hear you): these clicks are your voice.
 func call_plate(id: String) -> void:
@@ -70,14 +60,19 @@ func call_plate(id: String) -> void:
 func call_slot(slot: int) -> void:
 	request("call", {"kind": "slot", "value": slot})
 
+func call_handle(h: int) -> void:
+	request("call", {"kind": "handle", "value": h})
+
 func objective() -> String:
 	match st():
 		"INTRO", "CUTSCENE", "PIPE":
 			return "He's pinned. Get ready for the vents"
 		"VENTS":
-			if snap.get("drill", "") == "valve":
-				return "Practice, clock paused: click TEST, drag the line, turn the wheel"
-			return "VENTS: get the pouring pipe's code from him, click it, then shut it"
+			if snap.get("drill", "") == "vents":
+				return "Practice, clock paused: trace TEST to its handle, then slide pump 1"
+			if snap.get("handle_ok", false):
+				return "VENTS: drag the pumps while he calls the needles"
+			return "VENTS: he names the pouring vent, you trace its pipe to a handle"
 		"ELEVATOR":
 			if snap.get("drill", "") == "breaker":
 				return "Practice, clock paused: he flips the TEST breaker"

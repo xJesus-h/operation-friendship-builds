@@ -62,6 +62,14 @@ func _van_brake() -> void:
 	var want: bool = v.snap.get("code_ok", false) and not v.snap.get("jammed", false) and (lp < 0.55 or (v.holding and lp < 0.72))
 	v.hold(want)
 
+## The agent walks to wall handle hh and holds E until it turns.
+func turn(hh: int) -> void:
+	g.player.position = Vector3(World.HANDLE_XS[hh], 0, 4.3)
+	g.in_e = true
+	await adv(1.6)
+	g.in_e = false
+	await adv(0.1)
+
 func synced() -> bool:
 	return absf(v.time_left() - g.time_left) < 0.01 and v.st() == S.keys()[g.state]
 
@@ -105,10 +113,10 @@ func run(_boot: Node) -> void:
 	layer.add_child(ui)
 	ui.setup(v, null, false)
 	ok(v.view == g.door.partner_view, "partner_view reached the client intact")
-	ok(not v.view.has("plates") and not v.view.has("tray") and not v.view.has("holes") and not v.view["vents"].has("serials")
+	ok(not v.view.has("plates") and not v.view.has("tray") and not v.view.has("holes") and not v.view["vents"].has("leak")
 		and not v.view["lift"].has("floor") and not v.view["lift"].has("breakers") and not got["snap"].has("plates"),
 		"no agent_view data crossed the wire")
-	ok(ui.valve_btns.size() == 9 and ui.door_syms.size() == 4 and ui.cells.size() == 12, "van UI built from the received data")
+	ok(ui.pipe_map.route["to"].size() == 9 and ui.door_syms.size() == 4 and ui.cells.size() == 12, "van UI built from the received data")
 	# live CCTV: real cameras in the host's world -> JPEG frames over ENet channel 2 -> van screen
 	var cc := preload("res://scripts/cctv.gd").new()
 	g.add_child(cc)
@@ -127,10 +135,10 @@ func run(_boot: Node) -> void:
 
 	print("--- 3. requests: the host validates")
 	var n0: int = hl.requests
-	v.crank(1.0)
+	v.pump(0, 1.0)
 	v.hold(true)
 	ok(await until(func(): return hl.requests == n0 + 2), "van requests reach the host")
-	ok(g.crank == 0.0 and g.lift_p == 0.0, "crank/brake requests outside their beats change nothing")
+	ok(g.pump[0] == 0.5 and g.lift_p == 0.0, "pump/brake requests outside their beats change nothing")
 	v.hold(false)
 	v.ping()
 	ok(await until(func(): return v.snap.get("van_pings", 0) == Game.PING_MAX - 1), "van PING: host accepts it, van sees pings left = %d" % (Game.PING_MAX - 1))
@@ -145,55 +153,40 @@ func run(_boot: Node) -> void:
 	await adv(3.1)
 	g.in_e = false
 	ok(g.state == S.VENTS and await until(func(): return v.st() == "VENTS"), "agent lifts the pipe; van sees VENTS")
-	ok(await until(func(): return ui.cam_tex[0].get_width() == 64, 6.0) and ui.cam_status[0].text.begins_with("JAMMED"), "pump-room cam is jammed during the vents (van can't see which pipe pours)")
-	# VENTS: agent sees the pouring pipe, van has the manifold; the van works it over ENet
-	var leak: int = g.vent_correct
-	var lp: Vector3 = g.world.vent_info[leak - 1]["pos"]
-	var w1: int = leak % 9 + 1
-	var wp: Vector3 = g.world.vent_info[w1 - 1]["pos"]
-	# first run: practice valve before the clock (both players are human)
+	# VENTS over ENet: the agent sees the pouring vent + the gauges, the van has the map + the pumps
+	var rh: int = g.door.right_handle()
 	var tp: float = g.time_left
-	v.select(g.door.serial_of(w1))
-	v.select(Game.TEST_VALVE)
-	await adv(1.0)
-	ok(g.drill == "valve" and g.sel == Game.TEST_VALVE and absf(g.time_left - tp) < 0.01 and await until(func(): return v.snap.get("drill", "") == "valve"),
-		"practice valve: real valves refused, TEST selected, clock stopped")
-	v.crank(1.0)
-	v.patch_cut()
 	await adv(0.5)
-	ok(g.crank == 0.0 and absf(g.time_left - tp) < 0.01, "crank refused until the van patches in; a cut trace costs nothing in practice")
-	v.patch(Game.TEST_VALVE)
-	v.crank(Game.CRANK_RAD + 0.1)
-	ok(await until(func(): return g.drill == "" and g.sel == ""), "van turns the TEST wheel 4 times: practice done, clock runs")
-	v.select(g.door.serial_of(w1))
-	v.patch(g.door.serial_of(w1))
-	ok(await until(func(): return g.patched == g.door.serial_of(w1)) and await until(func(): return v.snap.get("patched", "") == g.door.serial_of(w1)),
-		"van selects a pipe and patches into its motor over ENet; van sees it")
-	v.crank(PI)
-	await adv(0.3)
-	ok(g.crank == 0.0 and not v.snap.get("bracing", true), "nobody on the pipe's wheel: the crank slips")
-	g.player.position = Vector3(wp.x, 0, wp.z)
-	g.in_e = true
-	await adv(0.1)
-	ok(g.bracing and await until(func(): return v.snap.get("bracing", false)), "agent holds E on that pipe's wheel; van sees him bracing")
-	v.crank(Game.CRANK_RAD)
-	ok(await until(func(): return g.wrong_vents == 1) and await until(func(): return v.snap.get("wrong_vents", 0) == 1), "wrong valve cranked shut: that pipe bursts, van sees it")
-	g.in_e = false
+	ok(g.drill == "vents" and absf(g.time_left - tp) < 0.01 and await until(func(): return v.snap.get("drill", "") == "vents" and ui.pipe_map.practice),
+		"first run: practice line on both screens (TEST map), clock stopped")
+	var pr: Dictionary = v.view["vents"]["practice"]
+	await turn(pr["handles"][0] if pr["handles"][0] != pr["to"] else pr["handles"][1])
+	ok(not g.handle_ok and g.wrong_handles == 0 and absf(g.time_left - tp) < 0.01, "practice: wrong handle is free")
+	await turn(pr["to"])
+	ok(g.handle_ok and await until(func(): return v.snap.get("handle_ok", false) and ui.pumps.live and ui.pumps.only_first), "practice: TEST handle cuts the line, van's pump 1 goes live")
+	ui.pumps.set_value(0, g.pump_target(0))      # he calls needle 1; the van slides it in
+	await until(func(): return absf(g.pump[0] - g.pump_target(0)) < 0.01)
+	await adv(2.5)
+	ok(g.drill == "" and not g.handle_ok and g.time_left < tp, "pump 1 request over ENet, needle 1 in the green 2 s: practice done, clock runs")
 	var t0: float = g.time_left
-	v.select(g.door.leak_serial())
-	await until(func(): return g.sel == g.door.leak_serial())
-	var tc: float = g.time_left
-	v.patch_cut()
-	await until(func(): return g.time_left < tc - 2.0)
-	ok(g.time_left < tc - 2.5, "a cut trace line costs the van 0:03 (live clock)")
-	v.patch(g.door.leak_serial())
-	g.player.position = Vector3(lp.x, 0, lp.z)
-	g.in_e = true
-	await adv(0.1)
-	v.crank(Game.CRANK_RAD)
-	await adv(0.5)
-	ok(g.vent_shut and await until(func(): return v.st() == "ELEVATOR" and v.snap.get("vent_shut", false)), "agent braces, van cranks the pouring pipe's valve -> lift beat on both screens")
-	g.in_e = false
+	await turn((rh + 1) % 6)
+	ok(g.wrong_handles == 1 and absf(g.time_left - (t0 - 1.7 - 5.0)) < 0.1 and await until(func(): return v.snap.get("wrong_handles", 0) == 1),
+		"wrong handle: -5 s, a vent bursts, van sees it")
+	await turn(rh)
+	ok(g.handle_ok and await until(func(): return v.snap.get("handle_ok", false) and ui.pumps.live and not ui.pumps.only_first), "right handle: flow cut, all 3 van pumps live")
+	var off: float = g.pump_target(2) + (0.3 if g.pump_target(2) < 0.5 else -0.3)
+	ui.pumps.set_value(0, g.pump_target(0))
+	ui.pumps.set_value(1, g.pump_target(1))
+	ui.pumps.set_value(2, off)
+	ok(await until(func(): return absf(g.pump[0] - g.pump_target(0)) < 0.01 and absf(g.pump[2] - off) < 0.01), "the van's slider requests reach the host over ENet")
+	await adv(3.0)
+	ok(g.in_green(0) and g.in_green(1) and not g.in_green(2) and not g.vent_shut, "two needles green, one out: not sealed")
+	ok(not v.snap.has("needle") and not v.snap.has("pump") and not v.snap.has("leak") and not v.view["vents"].has("leak"),
+		"no needles, pump settings or pouring vent ever reach the van")
+	ui.pumps.set_value(2, g.pump_target(2))
+	await until(func(): return absf(g.pump[2] - g.pump_target(2)) < 0.01)
+	await adv(2.5)
+	ok(g.vent_shut and await until(func(): return v.st() == "ELEVATOR" and v.snap.get("vent_shut", false)), "all three green for 2 s: sealed -> lift beat on both screens")
 	# ELEVATOR: agent flips breakers (sees lamps), van has the wiring and sees only meters
 	g.player.position = World.POS_BREAKERS
 	await adv(0.1)

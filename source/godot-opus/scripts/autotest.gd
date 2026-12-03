@@ -63,7 +63,7 @@ func run(boot: Node) -> void:
 	g = boot.game
 	print("--- 1. skeleton")
 	ok(g.state == S.INTRO and g.time_text() == "5:00", "starts in cold open, timer 5:00")
-	ok(g.world.vents.size() == 9 and g.world.pipe != null and g.world.elev_doors.size() == 2
+	ok(g.world.vent_info.size() == 9 and g.world.pipe != null and g.world.elev_doors.size() == 2
 		and g.world.side_door != null and g.world.living_door != null and g.world.dials.size() == 4,
 		"world has pipe, 9 vents, elevator, side door, living door with 4 dials")
 	ok(g.hud.tag_lbl.text == "CCTV — VAN" and g.hud.dialog_lbl.text == Bot.WAKE, "HUD partner tag + wake line")
@@ -88,7 +88,7 @@ func run(boot: Node) -> void:
 	g.in_e = true
 	adv(2.5)
 	ok(g.state == S.PIPE, "releasing E resets the hold")
-	adv(0.6)   # E still held a moment past the lift: must not brace the wheel the agent stands under
+	adv(0.6)   # E still held a moment past the lift
 	g.in_e = false
 	ok(g.pipe_lifted and g.state == S.VENTS, "hold E 3 s lifts the pipe")
 	adv(2.0)
@@ -97,80 +97,87 @@ func run(boot: Node) -> void:
 	adv(3.0)
 	g.in_move = Vector2.ZERO
 	ok(g.player.position.x < p0.x and g.player.position.x >= 0.3, "WASD moves and the wall stops the agent")
-	# nine vents: unique number + colour + shape, burst vent random, water pours from it
+	# nine numbered vents, one pours (random); the van gets the pipe map, never which vent pours
 	var ids := {}
 	for vi in g.world.vent_info:
 		ids[str(vi["colour"]) + "/" + str(vi["shape"])] = true
 	ok(g.world.vent_info.size() == 9 and ids.size() == 9, "9 vents, each a unique colour + shape pair (and number 1-9)")
-	# water split: agent sees which pipe pours + its serial; the van only has the keypad
 	var bp: Vector3 = g.world.vent_info[g.vent_correct - 1]["pos"]
 	ok(g.vent_correct >= 1 and g.vent_correct <= 9
 		and Vector2(g.world.pours[0].position.x - bp.x, g.world.pours[0].position.z - bp.z).length() < 0.3,
 		"water pours from the leaking vent")
-	var serials: Array = g.door.agent_view["vents"]["serials"]
-	var su0 := {}
-	for sr in serials:
-		su0[sr] = true
-	ok(serials.size() == 9 and su0.size() == 9, "9 different serials stencilled on the vents")
 	var vv: Dictionary = g.door.partner_view["vents"]
-	ok(not vv.has("leak") and vv["pipes"] == serials and g.door.agent_view["vents"].has("leak"),
-		"van has the 9 codes in room order, only the agent knows the leak")
+	var per := {}
+	for h in vv["to"]:
+		per[h] = per.get(h, 0) + 1
+	ok(not vv.has("leak") and vv["to"].size() == 9 and per.size() == 6 and per.values().max() <= 2
+		and g.door.agent_view["vents"].has("leak") and not g.door.agent_view["vents"].has("to"),
+		"van has the pipe map (9 vents -> 6 handles, 1-2 each), only the agent knows which vent pours")
+	ok(g.world.handles.size() == 6 and g.world.needles.size() == 3, "valve bank: 6 handles, 3 gauges")
 	adv(4.5)
-	ok(g.hud.dialog_lbl.text == Bot.VENT_CALL, "solo bot asks for the code of the pouring pipe")
-	ok(g.hud.steps_lbl.text.begins_with("○ Agent: read the pouring"), "tutorial step card on the agent HUD")
-	ok(g.steps().size() == 4, "vents: 4 steps")
+	ok(g.hud.dialog_lbl.text == Bot.VENT_CALL, "solo bot asks which vent is pouring")
+	ok(g.hud.steps_lbl.text.begins_with("○ Agent: say which vent pours"), "tutorial step card on the agent HUD")
+	ok(g.steps().size() == 3, "vents: 3 steps")
 	var leak: int = g.vent_correct
-	var lp: Vector3 = g.world.vent_info[leak - 1]["pos"]
+	var rh: int = g.door.right_handle()
+	var wh: int = (rh + 1) % 6
+	ok(g.handle_under() == -1 and g.prompt()["id"] == "", "away from the valve bank: no handle prompt")
+	# wrong handle: a vent on that line bursts, -5 s, water surges
+	g.player.position = Vector3(World.HANDLE_XS[wh], 0, 4.3)
+	adv(0.1)
+	ok(g.handle_under() == wh and g.prompt()["id"] == "handle" and DoorData.handle_name(wh) in g.prompt()["text"],
+		"at the bank: hold-E prompt names the handle in front of him")
 	var t: float = g.time_left
-	ok(not g.van_request("select", "ZZ-Z") and near(g.time_left, t - 3.0), "unknown valve: -3 s")
-	ok(g.drill == "" and g.van_request("select", g.door.leak_serial()) and not g.van_request("crank", PI) and g.crank == 0.0 and "NO MOTOR LINK" in g.caption,
-		"solo: no valve practice; van selects the valve, but the wheel is refused until it patches into the motor")
-	ok(not g.van_request("patch", "ZZ-Z") and g.patched == "" and g.van_request("patch", g.door.leak_serial()) and g.snapshot()["patched"] == g.sel,
-		"host only accepts a patch into the selected valve's motor")
-	ok(g.snapshot()["steps"][2][1] and not g.snapshot()["steps"][3][1], "patched in: step 3 ticks")
-	ok(not g.van_request("crank", PI) and g.crank == 0.0 and "WHEEL SLIPS" in g.caption, "patched in, but the wheel slips while nobody braces it")
-	var other: int = leak % 9          # vent index of another pipe (0-8)
-	var op: Vector3 = g.world.vent_info[other]["pos"]
-	g.player.position = Vector3(op.x, 0, op.z)
-	g.in_e = true
-	adv(0.1)
-	ok(not g.bracing and not g.van_request("crank", PI) and g.crank == 0.0, "agent holding E under a different pipe: still slips")
-	g.player.position = Vector3(lp.x, 0, lp.z)
-	adv(0.1)
-	ok(g.bracing and g.snapshot()["bracing"] and g.prompt()["text"].begins_with("HOLD E") and "BRACE" in g.caption,
-		"agent holds E under the selected pipe: braced (prompt + van sees it)")
-	ok(g.van_request("crank", PI) and near(g.crank, PI / Game.CRANK_RAD), "braced: the wheel turns")
-	g.in_e = false
-	adv(0.1)
-	ok(not g.bracing and not g.van_request("crank", PI) and near(g.crank, PI / Game.CRANK_RAD), "agent lets go: it slips again, progress kept")
-	# wrong valve: that healthy pipe bursts
-	var w1: int = other + 1
-	t = g.time_left
 	var lvl: float = g.water_level
-	g.van_request("select", g.door.serial_of(w1))
-	ok(g.patched == "" and g.crank == 0.0, "selecting another valve drops the motor link")
-	g.van_request("patch", g.door.serial_of(w1))
-	g.player.position = Vector3(op.x, 0, op.z)
 	g.in_e = true
-	adv(0.1)
-	g.van_request("crank", Game.CRANK_RAD)
-	ok(g.wrong_vents == 1 and absf(g.time_left - (t - 0.1 - 5.0)) < 0.06 and g.water_level > lvl + Game.WATER_SURGE * 0.9
-		and Vector2(g.world.pours[1].position.x - op.x, g.world.pours[1].position.z - op.z).length() < 0.3 and not g.vent_shut,
-		"wrong valve cranked shut: -5 s, water surges, a second pour")
-	ok(g.hud.dialog_lbl.text.ends_with(Bot.VENT_WRONG), "wrong valve partner line")
-	g.in_e = false
-	# solo flow: the agent reads the pouring code (key), the bot picks + patches in and asks him to brace
-	key(KEY_0 + leak)
-	ok(g.door.leak_serial() in g.caption, "solo: number key reads that vent's code out")
+	adv(1.6)
+	var op: Vector3 = g.world.vent_info[vv["to"].find(wh)]["pos"]
+	ok(g.wrong_handles == 1 and not g.handle_ok and absf(g.time_left - (t - 1.6 - 5.0)) < 0.06 and g.water_level > lvl + Game.WATER_SURGE * 0.9
+		and Vector2(g.world.pours[1].position.x - op.x, g.world.pours[1].position.z - op.z).length() < 0.3,
+		"wrong handle: -5 s, water surges, a vent on that line bursts")
+	ok(g.hud.dialog_lbl.text.ends_with(Bot.VENT_WRONG), "wrong handle partner line")
 	adv(2.0)
-	ok(g.sel == g.door.leak_serial() and g.patched == g.sel and g.crank == 0.0 and g.hud.dialog_lbl.text == Bot.BRACE % g.sel,
-		"bot selects it, patches in and asks him to hold the wheel (slips till he does)")
-	g.player.position = Vector3(lp.x, 0, lp.z)
-	g.in_e = true
-	adv(10.5)
+	ok(g.wrong_handles == 1, "E still held: no second turn until he lets go")
 	g.in_e = false
-	ok(g.vent_shut and g.state == S.ELEVATOR, "agent braces, bot cranks the valve shut: on to the lift")
-	ok(g.hud.dialog_lbl.text == Bot.VENT_RIGHT, "right vent partner line")
+	# solo: the number key is his voice calling the vent; the bot traces it on ITS map and names the handle
+	key(KEY_0 + leak)
+	ok(("VENT %d" % leak) in g.caption, "solo: number key calls the pouring vent out")
+	adv(2.0)
+	ok(g.hud.dialog_lbl.text == Bot.HANDLE % [leak, DoorData.handle_name(rh).to_upper()], "bot traces that vent's pipe and names its handle")
+	ok(not g.van_request("pump", [5, 0.5]) and not g.van_request("pump", "x") and not g.van_request("pump", [0, "a"]) and not g.van_request("pump", [0.5, 0.5]),
+		"host rejects malformed pump requests")
+	g.coop = true            # the test plays the van for the pump rules (bot silent)
+	g.player.position = Vector3(World.HANDLE_XS[rh], 0, 4.3)
+	g.in_e = true
+	adv(1.6)
+	g.in_e = false
+	adv(0.2)
+	ok(g.handle_ok and not g.vent_shut and g.state == S.VENTS and not g.world.pours[0].visible, "right handle: flow cut, the line spikes")
+	ok(not g.in_green(0) and not g.in_green(1) and not g.in_green(2), "spike: all 3 needles out of the green")
+	var sn: Dictionary = g.snapshot()
+	ok(sn["handle_ok"] and not sn.has("needle") and not sn.has("pump") and not sn.has("leak") and not sn.has("seal_t") and not sn.has("vent_correct"),
+		"snapshot: flow cut, but no needles, pump settings or pouring vent for the van")
+	g.van_request("pump", [0, g.pump_target(0)])
+	g.van_request("pump", [1, g.pump_target(1)])
+	adv(3.0)
+	ok(g.in_green(0) and g.in_green(1) and not g.in_green(2) and not g.vent_shut, "two needles in the green, one out: not sealed")
+	lvl = g.water_level
+	adv(2.0)
+	ok(g.water_level > lvl and g.water_level - lvl < Game.WATER_RISE * 2.0 * 0.6, "flow cut but not sealed: water still creeps up, slower")
+	var tg2: float = g.pump_target(2)
+	g.van_request("pump", [2, tg2])
+	adv(1.0)
+	ok(g.in_green(2) and not g.vent_shut and g.seal_t > 0.5, "all three in the green: the seal is holding")
+	g.van_request("pump", [2, tg2 + (0.3 if tg2 < 0.5 else -0.3)])
+	adv(0.6)
+	ok(not g.in_green(2) and g.seal_t == 0.0 and not g.vent_shut, "one needle leaves the green: the seal timer starts over")
+	g.coop = false           # solo: the bot eases the pumps by what the gauges read
+	var wait := 0.0
+	while not g.vent_shut and wait < 40.0:
+		adv(0.5)
+		wait += 0.5
+	ok(g.vent_shut and g.state == S.ELEVATOR and g.wrong_handles == 1, "solo: the bot eases the pumps until all three hold green: sealed, on to the lift (%.1f s)" % wait)
+	ok(g.hud.dialog_lbl.text == Bot.VENT_RIGHT, "sealed partner line")
 	adv(6.0)
 	ok(g.world.water.position.y < 0.2 and not g.world.sprinklers[0].visible and not g.world.pours[0].visible, "sprinklers + pouring stop, water drops")
 
@@ -388,7 +395,7 @@ func run(boot: Node) -> void:
 	ok(mix_ok and uneven, "200 deals: each animal 2-6, grey + alien always >= 4, not always 4 each")
 	ok(not g.door.agent_view.has("targets") and not g.door.partner_view.has("rounds")
 		and not g.door.agent_view.has("piece_key") and not g.door.partner_view.has("tray")
-		and not g.door.partner_view["vents"].has("serials")
+		and not g.door.partner_view["vents"].has("leak")
 		and not g.door.partner_view["lift"].has("breakers") and not g.door.agent_view["lift"].has("bus") and not g.door.partner_view["lift"].has("lamps")
 		and not g.door.partner_view.has("holes") and not g.door.partner_view.has("rot"), "agent/partner data kept split (all beats)")
 	ok(g.world.dials.size() == 4 and g.world.sync_lights.size() == 4 and g.world.lever != null, "3D gate: 4 dials, 4 sync lights, a lever")

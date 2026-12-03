@@ -5,9 +5,10 @@ extends Node3D
 ## All game time goes through tick(delta) so the headless auto-test can drive it.
 ## Controls: WASD, mouse look, E / hold E, C or Ctrl (hold) crouch, Space jump
 ## (Space skips the cold open in INTRO only), P ping the van, R restart.
-## Vents: the agent reads the pouring pipe's code; the van clicks that pipe, traces a line into its valve motor
-## and drags the crank wheel round while the agent holds E on the pipe's hand-wheel. Lift panel: the agent flips breakers 1-8, the van
-## has the wiring (buses + jumpers) and only sees meters. Both beats show a live step card (steps()).
+## Vents: the agent says which numbered vent pours; the van follows that vent's pipe on its map to one of 6 wall
+## handles; the agent holds E on it. That cuts the flow but spikes the line: the van drags 3 pump sliders while the
+## agent calls the 3 gauge needles (host-side) until all sit in the green for SEAL_T. Lift panel: the agent flips
+## breakers 1-8, the van has the wiring (buses + jumpers) and only sees meters. Both beats show a live step card (steps()).
 ## V6 co-op: this node is the HOST and the only judge. The van (network client, the solo bot, or a test)
 ## only sends requests through van_request(); the van only ever receives door.partner_view + snapshot().
 ## One shared clock (time_left): penalties from either side hit it.
@@ -36,7 +37,8 @@ const LIFT_DOWN := 0.12
 const LIFT_LO := 0.4
 const LIFT_HI := 0.85
 const PING_MAX := 3
-const VENT_COUNT := 9
+const HANDLE_HOLD := 1.5      # hold E this long to turn a wall handle
+const SEAL_T := 2.0           # all live needles in the green this long = sealed
 const PIPE_HOLD := 3.0
 const JAM_HOLD := 2.0
 const INTRO_T := 5.0
@@ -55,7 +57,8 @@ const STALL_T := 8.0        # dawdling this long in the elevator beat = one groa
 # Beat 1 water: rises from the burst main until the right vent is shut.
 const WATER_START := 0.3
 const WATER_RISE := 0.015      # m/s while the main is open
-const WATER_SURGE := 0.12      # a wrong vent dumps this much more water
+const WATER_SURGE := 0.12      # a wrong handle bursts another vent: this much more water
+const WATER_SPIKED := 0.4      # flow cut, line not sealed yet: the water still creeps up at this fraction
 const WATER_SAFE := 0.08       # level once the vent is shut
 const MOUTH_PINNED := 0.62     # water at this level while pinned = under water
 const MOUTH_STANDING := 1.4    # ...and standing
@@ -69,15 +72,13 @@ var code_ok := false         # lift panel solved: LIFT bus all on, PUMP bus all 
 var flips := 0               # breakers flipped by the agent
 var trips := 0               # master trips (panel reset)
 var lamps0: Array = []       # the dealt lamp states (a trip resets to these)
-# vents (host state)
-const CRANK_RAD := TAU * 4.0  # radians of wheel drag (4 turns) to shut the valve
-const PATCH_PENALTY := 3.0   # van's trace line touched a security sweep
-const TEST_VALVE := "TEST"    # practice valve / breaker 0: first run only, clock stopped (drill)
-var sel := ""                # the valve the van selected
-var patched := ""            # the valve whose remote motor the van has hacked into (trace game); the crank needs it
-var crank := 0.0
-var drill := ""              # "valve" / "breaker" while a first-run practice holds the clock
-var bracing := false         # the agent holds E on the selected pipe's hand-wheel (the crank needs it)
+# vents (host state; needles never leave the host)
+var handle_ok := false       # the right handle is turned: flow cut, line spiked, pumps live
+var pump := [0.5, 0.5, 0.5]  # the van's slider values (requests)
+var needle := [0.0, 0.0, 0.0]   # gauge needles 0..1 (agent screen only)
+var needle_off := [0.0, 0.0, 0.0]
+var seal_t := 0.0
+var drill := ""              # "vents" / "breaker" while a first-run practice holds the clock
 static var practiced := {}   # first trip per app run is free; drills done (tutorial)
 var lift_p := 0.0            # lift brake pressure 0..1
 var lift_hold := false       # the van is pressing HOLD
@@ -117,7 +118,7 @@ var cut: RefCounted          # real-time intro director (same room, same models)
 
 var pipe_lifted := false
 var vent_shut := false
-var wrong_vents := 0           # wrong valves cranked shut
+var wrong_handles := 0         # wrong handles turned
 var vent_correct := 1          # the burst vent (1-9), new every run; water pours from it
 var vent_called := false
 var puff := 0.0
@@ -147,7 +148,7 @@ var route_shimmied := false
 var route_said := {}
 var water_level := WATER_START
 var breath := 1.0
-var e_spent := false           # the E hold that lifted the pipe: no brace until E is let go
+var e_spent := false           # E is still held from the last hold action (pipe / handle): let go first
 var water_warned := false
 
 func _ready() -> void:
@@ -179,7 +180,7 @@ func _ready() -> void:
 	bot = Bot.new(door.partner_view)
 	vent_correct = door.burst_vent()                       # host-side only (rules, tests)
 	var av: Dictionary = door.agent_view                   # the agent's physical clues go into the room
-	world.stencil_serials(av["vents"]["serials"])
+	world.valve_bank(DoorData.HANDLES)
 	dial_pos = av["rounds"][0]["start"].duplicate()
 	world.dial_glyphs(av["rounds"][0]["dials"])
 	world.vent_steam(av["vents"]["leak"])
@@ -297,12 +298,14 @@ func prompt() -> Dictionary:
 		S.PIPE:
 			return {"id": "pipe", "text": "Hold E — Lift the pipe", "hold": PIPE_HOLD}
 		S.VENTS:
-			var v := vent_under()
-			if v >= 0 and sel == door.serial_of(v + 1) and patched == sel:
-				return {"id": "", "text": "HOLD E on %s's wheel — the van is cranking it" % sel, "hold": 0.0}
-			if patched != "" and patched == sel:
-				return {"id": "", "text": "Stand under %s and HOLD E on its wheel" % sel, "hold": 0.0}
-			return {"id": "", "text": "Read the pouring pipe's code to the van" if coop else "Press the pouring pipe's number (1–9) to read its code", "hold": 0.0}
+			var h := handle_under()
+			if h >= 0 and not handle_ok:
+				return {"id": "handle", "text": "Hold E — turn the %s handle" % DoorData.handle_name(h), "hold": HANDLE_HOLD}
+			if handle_ok:
+				return {"id": "", "text": "Call each gauge to the van: high, low or green" if coop else "Watch the gauges — the van is easing the pumps", "hold": 0.0}
+			if drill != "":
+				return {"id": "", "text": "Practice: turn the handle the van names (right-hand wall)", "hold": 0.0}
+			return {"id": "", "text": "Tell the van which vent pours, turn the handle it names" if coop else "Press the pouring vent's number (1–9) to call it to the van", "hold": 0.0}
 		S.ELEVATOR:
 			if not side_open and near(World.POS_SIDE_DOOR, 2.2):
 				if not code_ok:
@@ -383,10 +386,12 @@ func _do(id: String) -> void:
 			pipe_lifted = true
 			e_spent = true
 			_set_state(S.VENTS)
-			objective = "FIND THE POURING PIPE — READ ITS CODE TO THE VAN"
-			_start_drill("valve")
+			objective = "FIND THE POURING VENT — THE VAN TRACES IT TO A HANDLE"
+			_start_drill("vents")
 			say(Bot.PIPE, 4.0)
 			water_warned = false
+		"handle":
+			turn_handle(handle_under())
 		"side":
 			side_open = true
 			set_caption("[SIDE DOOR OPENS]")
@@ -496,25 +501,19 @@ func _stumble() -> void:
 	set_caption("[YOU CLIP THE PIPE AND STUMBLE]  −0:03", 3.0)
 	say(Bot.JUMP_FAIL, 3.0)
 
-## Tests / boot shortcut: select vent n's valve and turn it at once.
-func press_vent(n: int) -> void:
-	if state != S.VENTS or not select_valve(door.serial_of(n)):
-		return
-	_valve_shut(n)
-
-## Solo agent only: the key stands in for the agent's voice reading vent n's serial to the bot.
+## Solo agent only: the key stands in for the agent's voice calling out the pouring vent's number.
 func read_vent(n: int) -> void:
-	if state != S.VENTS or coop or sim:
+	if state != S.VENTS or coop or sim or handle_ok:
 		return
-	var s: String = door.serial_of(n)
-	bot.hear("serial", s)
-	set_caption("[YOU READ OUT: %s]" % s)
+	bot.hear("vent", n)
+	set_caption("[YOU CALL OUT: VENT %d IS POURING]" % n)
 
-## The vent (0-8) the agent stands under, -1 = none.
-func vent_under() -> int:
-	for i in world.vent_info.size():
-		var vp: Vector3 = world.vent_info[i]["pos"]
-		if near(vp, 1.2):
+## The wall handle (0-5) the agent stands at, -1 = none.
+func handle_under() -> int:
+	if state != S.VENTS or player.position.z < World.BANK_Z - 1.6:
+		return -1
+	for i in World.HANDLE_XS.size():
+		if absf(player.position.x - World.HANDLE_XS[i]) < 0.25:
 			return i
 	return -1
 
@@ -525,12 +524,12 @@ func _practice(key: String) -> bool:
 	set_caption("[PRACTICE — no penalty this time]", 3.0)
 	return true
 
-## First run only: a practice valve (van) / TEST breaker (agent) before the clock starts. Only where a human
+## First run only: a practice line (van traces it, agent turns it, one pump) / TEST breaker (agent) before the clock starts. Only where a human
 ## plays that part: the van is human in co-op and solo VAN; the agent is human unless the sim plays him.
 func _start_drill(k: String) -> void:
-	if (coop if k == "valve" else sim == null) and not practiced.has("drill_" + k):
+	if (coop if k == "vents" else sim == null) and not practiced.has("drill_" + k):
 		drill = k
-		set_caption("[PRACTICE — CLOCK STOPPED: %s]" % ("van turns the TEST valve" if k == "valve" else "agent flips the TEST breaker (0)"), 5.0)
+		set_caption("[PRACTICE — CLOCK STOPPED: %s]" % ("van traces the TEST line, agent turns its handle" if k == "vents" else "agent flips the TEST breaker (0)"), 5.0)
 
 func _end_drill() -> void:
 	practiced["drill_" + drill] = true
@@ -539,86 +538,103 @@ func _end_drill() -> void:
 	if not test_mode:
 		Audio.play("clunk", -3.0)
 
-## Van: pick a valve on the manifold by serial. Host rule: it must be a valve in this room.
-func select_valve(serial: String) -> bool:
-	if state != S.VENTS:
-		return false
-	if drill == "valve":
-		if serial != TEST_VALVE:
-			set_caption("[PRACTICE FIRST — click TEST]", 2.0)
-			return false
-		sel = serial
-		patched = ""
-		crank = 0.0
-		return true
-	if door.valve(serial) == 0:
-		time_left -= 3.0
-		set_caption("[NO VALVE %s ON THIS MANIFOLD]  −0:03" % serial)
-		return false
-	sel = serial
-	patched = ""
-	crank = 0.0
-	return true
-
-## Is the agent holding E under the selected, patched-in pipe? Its valve only turns while he braces the hand-wheel.
-func _tick_vents() -> void:
-	var v := vent_under()
-	var b: bool = in_e and not e_spent and v >= 0 and sel == door.serial_of(v + 1) and patched == sel
-	if b and not bracing:
-		set_caption("[YOU BRACE THE WHEEL — the van can crank]", 2.0)
-	bracing = b
-
-## Van dragged the crank wheel rad radians clockwise. A real valve turns only while the agent braces it.
-func crank_by(rad: float) -> bool:
-	if state != S.VENTS or sel == "" or rad <= 0.0:
-		return false
-	if patched != sel:
-		set_caption("[NO MOTOR LINK — the van has to patch in first]", 2.5)
-		return false
-	var n: int = 0 if sel == TEST_VALVE else door.valve(sel)
-	if n > 0 and not bracing:
-		var cap := "[THE WHEEL SLIPS — the agent must hold E on %s's wheel]" % sel
-		if caption != cap or caption_t <= 0.0:     # the crank streams in: don't re-cue every frame
-			set_caption(cap, 2.5)
-		return false
-	if n > 0:
-		world.turn_valve(n - 1, rad)
-		if not test_mode and int(crank * 16.0) != int((crank + rad / CRANK_RAD) * 16.0):
-			Audio.play_at("tick", world.vents[n - 1].global_position, -4.0, 0.15)   # the remote motor ratchets round
-	crank += rad / CRANK_RAD
-	if crank >= 1.0:
-		crank = 0.0
-		if n == 0:
-			sel = ""
-			_end_drill()
-		else:
-			_valve_shut(n)
-	return true
-
-func _wrong_pipe(i: int, cap: String) -> void:
-	wrong_vents += 1
+## Agent turned handle h (hold E). Host rule: the pouring vent's pipe runs to it (practice: the TEST pipe's).
+func turn_handle(h: int) -> void:
+	if state != S.VENTS or handle_ok or h < 0 or h >= DoorData.HANDLES.size():
+		return
+	e_spent = true                 # let go of E before the next handle
+	hands.pulse()
+	if not test_mode:
+		Audio.play("clunk", -3.0)
+	var nm := DoorData.handle_name(h).to_upper()
+	if h == door.right_handle(drill != ""):
+		handle_ok = true
+		_spike()
+		set_caption("[CLUNK — THE FLOW CUTS. THE LINE SPIKES]", 3.0)
+		log_van("PRACTICE: TEST line cut. Slide pump 1 till he says green." if drill != "" else "FLOW CUT at the %s handle. Line spiking: balance the pumps." % nm)
+		say(Bot.PUMPS, 5.0)
+		return
+	if drill != "":
+		set_caption("[WRONG HANDLE — practice, no penalty]", 2.5)
+		return
+	wrong_handles += 1
 	time_left -= VENT_PENALTY
 	puff = 1.0
 	water_level += WATER_SURGE
-	world.vents[i].material_override.albedo_color = Color(0.9, 0.25, 0.2)
-	world.burst_extra(i)
-	set_caption(cap)
-	log_van(cap.trim_prefix("[").replace("]", ""))
+	var burst: int = door.partner_view["vents"]["to"].find(h)      # a vent on that line bursts too
+	world.burst_extra(burst)
+	set_caption("[WRONG HANDLE — VENT %d BURSTS]  −0:05" % (burst + 1))
+	log_van("WRONG HANDLE (%s): another line burst. (−0:05)" % nm)
 	say(Bot.VENT_WRONG)
 
-func _valve_shut(n: int) -> void:
+## Practice drives gauge 1 only.
+func _gauge_live(i: int) -> bool:
+	return drill == "" or i == 0
+
+## The line spikes: each live needle jumps out of the green to its dealt side. The pump setting that brings it
+## back is the van's slider now plus a dealt step: never already balanced, always inside the slider's travel.
+func _spike() -> void:
+	seal_t = 0.0
+	for i in DoorData.GAUGES:
+		needle[i] = 0.0
+		if not _gauge_live(i):
+			continue
+		var k: float = door.rig["k"][i]
+		var st: float = door.rig["start"][i]
+		var aim: float = pump[i] + (0.5 - st) / k
+		if aim < 0.06 or aim > 0.94:
+			st = 1.0 - st
+		needle_off[i] = st - k * pump[i]
+		needle[i] = st
+
+## Host/test helper: the slider value that centres needle i.
+func pump_target(i: int) -> float:
+	return (0.5 - needle_off[i]) / door.rig["k"][i]
+
+func in_green(i: int) -> bool:
+	return needle[i] >= World.GREEN_LO and needle[i] <= World.GREEN_HI
+
+## What the agent would call for gauge i (the sim agent's radio / the solo bot's ears).
+func gauge_word(i: int) -> String:
+	return "low" if needle[i] < World.GREEN_LO else ("high" if needle[i] > World.GREEN_HI else "green")
+
+## Needles follow the van's pumps with a little lag; every live one in the green for SEAL_T seals the line.
+func _tick_pressure(d: float) -> void:
+	var all := true
+	for i in DoorData.GAUGES:
+		var want: float = clampf(needle_off[i] + door.rig["k"][i] * pump[i], 0.0, 1.0) if _gauge_live(i) else 0.0
+		needle[i] = lerpf(needle[i], want, minf(1.0, d * 5.0))
+		all = all and (in_green(i) or not _gauge_live(i))
+	seal_t = seal_t + d if all else 0.0
+	if seal_t >= SEAL_T:
+		_sealed()
+
+func _sealed() -> void:
+	seal_t = 0.0
 	if not test_mode:
 		Audio.play("clunk", -3.0)
-	if door.check_vent(n):
-		vent_shut = true
-		time_left += STAGE_BONUS
-		world.vents[n - 1].material_override.albedo_color = Color(0.3, 0.9, 0.4)
-		set_caption("[THE ROAR STOPS — WATER DRAINING]")
-		log_van("LINE %s SEALED. (+0:30)" % sel)
-		say(Bot.VENT_RIGHT, 4.0)
-		_enter_elevator()
+	if drill != "":
+		handle_ok = false
+		needle = [0.0, 0.0, 0.0]
+		_end_drill()
 		return
-	_wrong_pipe(n - 1, "[VALVE %s SHUT — WRONG PIPE, IT BURSTS]  −0:05" % sel)
+	vent_shut = true
+	time_left += STAGE_BONUS
+	set_caption("[THE ROAR STOPS — WATER DRAINING]")
+	log_van("LINE SEALED. (+0:30)")
+	say(Bot.VENT_RIGHT, 4.0)
+	_enter_elevator()
+
+## Tests / shot tools: turn the right handle and balance the pumps at once (the practice first, if it's on).
+func seal_vents() -> void:
+	for _k in 2:
+		if state != S.VENTS:
+			return
+		turn_handle(door.right_handle(drill != ""))
+		for i in DoorData.GAUGES:
+			pump[i] = pump_target(i)
+			needle[i] = 0.5
+		_sealed()
 
 ## Agent at the panel: flip breaker n (1-8). Host rules: door.flip / tripped / solved.
 func flip_breaker(n: int) -> bool:
@@ -657,19 +673,18 @@ func flip_breaker(n: int) -> bool:
 
 ## Tutorial card: the current beat's steps, ticked live (both screens).
 func steps() -> Array:
-	if drill == "valve":
-		return [["Practice (clock paused) — Van: click TEST", sel == TEST_VALVE],
-			["Van: drag a line from VAN to MOTOR, miss the red bars", sel == TEST_VALVE and patched == sel],
-			["Van: drag the wheel round in circles", crank > 0.0]]
+	if drill == "vents":
+		return [["Practice (clock paused) — Van: trace the TEST pipe, name its handle", handle_ok],
+			["Agent: hold E on that handle", handle_ok],
+			["Van: slide pump 1 till he says its needle is green", false]]
 	if drill == "breaker":
 		return [["Practice (clock paused) — Agent: walk to the breaker panel", near(World.POS_BREAKERS, 1.6)],
 			["Agent: press 0 to flip the TEST breaker", false], ["Van: listen for the click — then the clock starts", false]]
 	match state:
 		S.VENTS:
-			return [["Agent: read the pouring pipe's code to the van", sel != ""],
-				["Van: click the pipe with that code", sel != ""],
-				["Van: drag a line from VAN to MOTOR", patched != "" and patched == sel],
-				["Agent: hold E on that pipe's wheel · Van: crank it round", vent_shut]]
+			return [["Agent: say which vent pours · Van: trace its pipe, name the handle", handle_ok],
+				["Agent: hold E on that handle", handle_ok],
+				["Van: drag the pumps · Agent: call each needle high / low", vent_shut]]
 		S.ELEVATOR:
 			if code_ok:
 				return []
@@ -873,7 +888,7 @@ func _tick_play(d: float) -> void:
 	e_spent = e_spent and in_e
 	var pr := prompt()
 	var need: float = pr.get("hold", 0.0)
-	if need > 0.0 and in_e:
+	if need > 0.0 and in_e and not e_spent:
 		hold_t += d
 		if hold_t >= need:
 			hold_t = 0.0
@@ -894,7 +909,8 @@ func _tick_play(d: float) -> void:
 
 	match state:
 		S.VENTS:
-			_tick_vents()
+			if handle_ok:
+				_tick_pressure(d)
 			if not vent_called and dialog_hold <= 0.0:
 				vent_called = true
 				say(bot.vent_call(), 6.0)
@@ -928,7 +944,7 @@ func _tick_water(d: float) -> void:
 		return
 	if (state != S.PIPE and state != S.VENTS) or drill != "":
 		return
-	water_level += WATER_RISE * d
+	water_level += WATER_RISE * d * (WATER_SPIKED if handle_ok else 1.0)
 	var mouth := MOUTH_STANDING if pipe_lifted else MOUTH_PINNED
 	if not water_warned and water_level >= mouth - 0.15:
 		water_warned = true
@@ -954,7 +970,7 @@ func _tick_visuals(d: float) -> void:
 		q.position.x += sin(vis_t * 0.3 + i) * d * 0.3
 		q.material_override.albedo_color.a = 0.3 * min(smoke, 1.5)
 	world.water.position.y = water_level
-	var pouring := not vent_shut and not (state == S.CUTSCENE and state_t < Cutscene.BURST_T)
+	var pouring := not vent_shut and not (handle_ok and drill == "") and not (state == S.CUTSCENE and state_t < Cutscene.BURST_T)
 	world.animate_pour(vis_t, pouring, water_level)
 	legs.visible = not pipe_lifted and state != S.CUTSCENE
 	for s in world.sprinklers:
@@ -979,6 +995,16 @@ func _tick_visuals(d: float) -> void:
 	world.white_light.light_energy = lerp(world.white_light.light_energy, 8.0 if door_open else 0.0, k)
 	world.door_light.light_energy = 2.0 + sin(vis_t * 2.0) * 0.5   # it hums
 	world.animate_dials(dial_pos, door_step, door_open, k)
+	# valve bank: the handle under the agent turns with the hold; the right one stays turned once it's shut
+	var hu := handle_under() if hold_t > 0.0 else -1
+	var rh: int = door.right_handle(drill != "")
+	for i in world.handles.size():
+		var want: float = -PI / 2 if handle_ok and i == rh else (-PI / 2 * hold_t / HANDLE_HOLD if i == hu else 0.0)
+		world.handles[i].rotation.z = lerpf(world.handles[i].rotation.z, want, minf(1.0, d * 10.0))
+	var shake: Array = []
+	for i in needle.size():
+		shake.append(needle[i] + (sin(vis_t * 23.0 + i * 2.0) * 0.006 if handle_ok and not vent_shut else 0.0))
+	world.set_needles(shake)
 	# hands
 	hands.moving = pipe_lifted and not _overlay() and in_move != Vector2.ZERO and state < S.WHITEOUT
 	hands.effort = 0.0
@@ -988,7 +1014,7 @@ func _tick_visuals(d: float) -> void:
 		hands.effort = hold_t / PIPE_HOLD
 		hands.set_pose("lift", 0.004 + 0.02 * hands.effort)
 	elif hold_t > 0.0:
-		hands.effort = hold_t / JAM_HOLD
+		hands.effort = hold_t / float(prompt().get("hold", JAM_HOLD))
 		hands.set_pose("heave", 0.006 + 0.015 * hands.effort)
 	elif shimmy:
 		hands.set_pose("shimmy")
@@ -1002,8 +1028,6 @@ func _tick_visuals(d: float) -> void:
 		hands.set_pose("pinch")
 	elif has_crowbar and not jammed:
 		hands.set_pose("crowbar")
-	elif bracing:
-		hands.set_pose("heave", 0.01)          # both hands on the pipe's wheel
 	elif state == S.VENTS:
 		hands.set_pose("ready")
 	else:
@@ -1060,23 +1084,12 @@ func _tick_lift(d: float) -> void:
 ## Every request from the van side comes through here (ENet RPC, the solo bot, tests). Host validates.
 func van_request(kind: String, arg = null) -> bool:
 	match kind:
-		"select":
-			return select_valve(str(arg))
-		"crank":
-			return crank_by(float(arg))
-		"patch":
-			# the van traced its line to the selected valve's motor (the dodge game runs on the van; the host gates the crank)
-			if state != S.VENTS or sel == "" or str(arg) != sel:
+		"pump":
+			# the van moved pump slider [i, 0..1]; the needles it drives stay on the host
+			if state != S.VENTS or not (arg is Array) or arg.size() != 2 or not (arg[0] is int) \
+					or not (arg[1] is float or arg[1] is int) or arg[0] < 0 or arg[0] >= DoorData.GAUGES:
 				return false
-			patched = sel
-			set_caption("[A MOTOR WHIRS ON VALVE %s — THE VAN IS PATCHED IN]" % sel, 2.5)
-			return true
-		"patch_cut":
-			if state != S.VENTS or sel == "" or patched == sel:
-				return false
-			if drill == "":
-				time_left -= PATCH_PENALTY
-				log_van("Trace line cut by a security sweep. (−0:03)")
+			pump[arg[0]] = clampf(float(arg[1]), 0.0, 1.0)
 			return true
 		"hold":
 			lift_hold = bool(arg)
@@ -1116,8 +1129,8 @@ func log_van(t: String) -> void:
 
 ## What the van is sent ~10x a second: state + telemetry. Never agent_view.
 func snapshot() -> Dictionary:
-	return {"state": S.keys()[state], "t": time_left, "vent_shut": vent_shut, "wrong_vents": wrong_vents,
-		"sel": sel, "patched": patched, "crank": crank, "drill": drill, "bracing": bracing,
+	return {"state": S.keys()[state], "t": time_left, "vent_shut": vent_shut, "wrong_handles": wrong_handles,
+		"handle_ok": handle_ok, "drill": drill,
 		"steps": steps(), "meters": door.meters(), "trips": trips, "flips": flips,
 		"code_ok": code_ok, "side_open": side_open,
 		"lift_p": lift_p, "lift_hold": lift_hold, "lift_held": lift_held, "groans": groans,
