@@ -1,60 +1,81 @@
 extends RefCounted
 ## Mission 1 data for EVERY beat, kept SPLIT the way the two-player game needs it:
 ##   agent_view   = what the field agent can see inside (physical things)
-##   partner_view = what the van operator sees (data: telemetry, notes, CCTV)
-## Only the host compares the two (check_vent / code / check_plate / check_mosaic). Neither player's
+##   partner_view = what the van operator sees (data: notes, CCTV)
+## Only the host compares the two (check_vent / valve / solved / tripped / check_sync / check_mosaic). Neither player's
 ## word decides anything. The van client is only ever sent partner_view.
 ##
-##   WATER     agent: the serial stencilled on each of the 9 vents (by vent number 1-9)
-##             van:   pressure/steam telemetry listed ONLY by serial (12 lines: 9 here + 3 in other rooms)
-##   ELEVATOR  agent: the floor sign + the breaker panel (tags + ON/OFF)
-##             van:   the sticky note (one digit, the digit ORDER and which breaker tag to count)
-##   DOOR      agent: 16 plates (one glyph, one-feature lookalikes), shuffled + each one rotated
-##             van:   the 6-symbol order on the door CCTV (upright)
-##   MOSAIC    agent: the frame (one of 8 pictures, 6 random holes) + 6 face-down pieces (glyph backs)
-##             van:   the finished picture + which glyph goes in which hole
+##   WATER     agent: which of the 9 pipes is pouring + the serial stencilled on each
+##             van:   serials per MAIN + each main's bleed tap; selects the valve, shuts its main, cranks
+##   ELEVATOR  agent: 8 breaker lamps (ON/off) he flips; the floor sign is decoration
+##             van:   bus per breaker (L/P/F) + 2 jumpers, sees only meters(); goal: LIFT all on, PUMP all off
+##   DOOR      agent: the ring lock, 4 dials x 5 of the 20 dealt symbols (pool of 40, 5 families), turning
+##             van:   one target symbol per dial for each of the 4 syncs (upright)
+##   MOSAIC    agent: the frame (one of 8 pictures, 10 random holes) + 10 pieces, each showing a door symbol
+##             van:   the finished picture + which symbol goes in which hole
 
-## 16 door symbols = one glyph with 4 two-way features: g_<core>_<crown>_<root>_<arms>.
+## 40 door symbols in 5 families (id prefix before the first "_"); 20 are dealt onto the wall.
 ## name = what the solo bot calls it; decoy = a one-feature neighbour it warns about ("— not X").
-## Decoy flips: claw+up -> core, claw+down -> crown, flat+up -> root, flat+down -> arms.
 const SYMBOLS := {
-	"g_dot_fork_claw_up": {"name": "dot core, fork top, claw base, arms up", "decoy": "g_slit_fork_claw_up"},
-	"g_dot_fork_claw_down": {"name": "dot core, fork top, claw base, arms down", "decoy": "g_dot_tee_claw_down"},
-	"g_dot_fork_flat_up": {"name": "dot core, fork top, flat base, arms up", "decoy": "g_dot_fork_claw_up"},
-	"g_dot_fork_flat_down": {"name": "dot core, fork top, flat base, arms down", "decoy": "g_dot_fork_flat_up"},
-	"g_dot_tee_claw_up": {"name": "dot core, tee top, claw base, arms up", "decoy": "g_slit_tee_claw_up"},
-	"g_dot_tee_claw_down": {"name": "dot core, tee top, claw base, arms down", "decoy": "g_dot_fork_claw_down"},
-	"g_dot_tee_flat_up": {"name": "dot core, tee top, flat base, arms up", "decoy": "g_dot_tee_claw_up"},
-	"g_dot_tee_flat_down": {"name": "dot core, tee top, flat base, arms down", "decoy": "g_dot_tee_flat_up"},
-	"g_slit_fork_claw_up": {"name": "slit core, fork top, claw base, arms up", "decoy": "g_dot_fork_claw_up"},
-	"g_slit_fork_claw_down": {"name": "slit core, fork top, claw base, arms down", "decoy": "g_slit_tee_claw_down"},
-	"g_slit_fork_flat_up": {"name": "slit core, fork top, flat base, arms up", "decoy": "g_slit_fork_claw_up"},
-	"g_slit_fork_flat_down": {"name": "slit core, fork top, flat base, arms down", "decoy": "g_slit_fork_flat_up"},
-	"g_slit_tee_claw_up": {"name": "slit core, tee top, claw base, arms up", "decoy": "g_dot_tee_claw_up"},
-	"g_slit_tee_claw_down": {"name": "slit core, tee top, claw base, arms down", "decoy": "g_slit_fork_claw_down"},
-	"g_slit_tee_flat_up": {"name": "slit core, tee top, flat base, arms up", "decoy": "g_slit_tee_claw_up"},
-	"g_slit_tee_flat_down": {"name": "slit core, tee top, flat base, arms down", "decoy": "g_slit_tee_flat_up"},
+	"bird_dot_shut_plain": {"name": "bird, dot eye, beak shut, plain crest", "decoy": "bird_slit_shut_plain"},
+	"bird_slit_shut_plain": {"name": "bird, slit eye, beak shut, plain crest", "decoy": "bird_dot_shut_plain"},
+	"bird_dot_open_plain": {"name": "bird, dot eye, beak open, plain crest", "decoy": "bird_slit_open_plain"},
+	"bird_slit_open_plain": {"name": "bird, slit eye, beak open, plain crest", "decoy": "bird_dot_open_plain"},
+	"bird_dot_shut_tipped": {"name": "bird, dot eye, beak shut, tipped crest", "decoy": "bird_dot_shut_plain"},
+	"bird_slit_open_tipped": {"name": "bird, slit eye, beak open, tipped crest", "decoy": "bird_slit_open_plain"},
+	"bird_bare": {"name": "bird, dot eye, beak shut, no crest", "decoy": "bird_dot_shut_plain"},
+	"bird_closed": {"name": "bird, eyes closed, beak shut, plain crest", "decoy": "bird_dot_shut_plain"},
+	"serpent_dot_fork_rattle": {"name": "serpent, dot eye, forked tongue, rattle tail", "decoy": "serpent_slit_fork_rattle"},
+	"serpent_slit_fork_rattle": {"name": "serpent, slit eye, forked tongue, rattle tail", "decoy": "serpent_dot_fork_rattle"},
+	"serpent_dot_line_rattle": {"name": "serpent, dot eye, straight tongue, rattle tail", "decoy": "serpent_slit_line_rattle"},
+	"serpent_slit_line_rattle": {"name": "serpent, slit eye, straight tongue, rattle tail", "decoy": "serpent_dot_line_rattle"},
+	"serpent_dot_fork_tuft": {"name": "serpent, dot eye, forked tongue, feather tail", "decoy": "serpent_dot_fork_rattle"},
+	"serpent_slit_line_tuft": {"name": "serpent, slit eye, straight tongue, feather tail", "decoy": "serpent_slit_line_rattle"},
+	"serpent_bare": {"name": "serpent, dot eye, forked tongue, rattle tail, no head feathers", "decoy": "serpent_dot_fork_rattle"},
+	"serpent_closed": {"name": "serpent, eyes closed, forked tongue, rattle tail", "decoy": "serpent_dot_fork_rattle"},
+	"grey_dot_ring_plain": {"name": "grey alien, dot eyes, ring forehead mark", "decoy": "grey_slit_ring_plain"},
+	"grey_slit_ring_plain": {"name": "grey alien, slit eyes, ring forehead mark", "decoy": "grey_dot_ring_plain"},
+	"grey_dot_dot_plain": {"name": "grey alien, dot eyes, dot forehead mark", "decoy": "grey_slit_dot_plain"},
+	"grey_slit_dot_plain": {"name": "grey alien, slit eyes, dot forehead mark", "decoy": "grey_dot_dot_plain"},
+	"grey_dot_ring_antennae": {"name": "grey alien, dot eyes, ring forehead mark, antennae", "decoy": "grey_dot_ring_plain"},
+	"grey_slit_dot_antennae": {"name": "grey alien, slit eyes, dot forehead mark, antennae", "decoy": "grey_slit_dot_plain"},
+	"grey_bare": {"name": "grey alien, dot eyes, no forehead mark", "decoy": "grey_dot_ring_plain"},
+	"grey_closed": {"name": "grey alien, eyes closed, ring forehead mark", "decoy": "grey_dot_ring_plain"},
+	"capybara_dot_whiskers_bare": {"name": "capybara, dot eye, whiskers", "decoy": "capybara_slit_whiskers_bare"},
+	"capybara_slit_whiskers_bare": {"name": "capybara, slit eye, whiskers", "decoy": "capybara_dot_whiskers_bare"},
+	"capybara_dot_clean_bare": {"name": "capybara, dot eye, no whiskers", "decoy": "capybara_slit_clean_bare"},
+	"capybara_slit_clean_bare": {"name": "capybara, slit eye, no whiskers", "decoy": "capybara_dot_clean_bare"},
+	"capybara_dot_whiskers_orange": {"name": "capybara, dot eye, whiskers, orange on head", "decoy": "capybara_dot_whiskers_bare"},
+	"capybara_slit_clean_orange": {"name": "capybara, slit eye, no whiskers, orange on head", "decoy": "capybara_slit_clean_bare"},
+	"capybara_bare": {"name": "capybara, dot eye, whiskers, no ear", "decoy": "capybara_dot_whiskers_bare"},
+	"capybara_closed": {"name": "capybara, eyes closed, whiskers", "decoy": "capybara_dot_whiskers_bare"},
+	"alien_dot_fork_up": {"name": "alien totem, dot core, forked crown, arms up", "decoy": "alien_slit_fork_up"},
+	"alien_slit_fork_up": {"name": "alien totem, slit core, forked crown, arms up", "decoy": "alien_dot_fork_up"},
+	"alien_dot_tee_up": {"name": "alien totem, dot core, tee crown, arms up", "decoy": "alien_slit_tee_up"},
+	"alien_slit_tee_up": {"name": "alien totem, slit core, tee crown, arms up", "decoy": "alien_dot_tee_up"},
+	"alien_dot_fork_down": {"name": "alien totem, dot core, forked crown, arms down", "decoy": "alien_dot_fork_up"},
+	"alien_slit_tee_down": {"name": "alien totem, slit core, tee crown, arms down", "decoy": "alien_slit_tee_up"},
+	"alien_bare": {"name": "alien totem, dot core, forked crown, arms up, no side dots", "decoy": "alien_dot_fork_up"},
+	"alien_closed": {"name": "alien totem, bar core, forked crown, arms up", "decoy": "alien_dot_fork_up"},
 }
-const PLATE_COUNT := 16
-const SEQ_LEN := 6
+const FAMILIES := ["bird", "serpent", "grey", "capybara", "alien"]
+const PLATE_COUNT := 20
+## THE RING LOCK: 4 dials x 5 wedges hold the 20 dealt symbols. The van sees one target per dial;
+## the agent turns each dial until its target sits under the pointer, then pulls the lever (a SYNC).
+## After every sync the 20 symbols reshuffle across the dials and the dials spin. 4 syncs open the door.
+const DIALS := 4
+const WEDGES := 5
+const SYNCS := 4
 
-## Mosaic piece backs. Pairs share a colour so the agent has to describe the SHAPE.
-const GLYPHS := {
-	"tri_red": "red triangle", "dia_red": "red diamond",
-	"circle_blue": "blue circle", "ring_blue": "blue ring",
-	"square_green": "green square", "cross_green": "green cross",
-	"star_yellow": "yellow star", "arrow_yellow": "yellow arrow",
-	"wave_purple": "purple wave", "zig_purple": "purple zigzag",
-}
-## Mosaic frame: 4 x 3 cells (slot = row * 4 + col). 6 random cells are holes each run.
+## Mosaic frame: 4 x 3 cells (slot = row * 4 + col). 10 random cells are holes; each piece is a door symbol.
 const COLS := 4
 const ROWS := 3
 const SLOTS := 12
-const HOLES := 6
+const HOLES := 10
 ## The 8 mosaic pictures (drawn by symbol_plate.draw_picture). One is picked per run.
 const PICTURES := ["The Watcher", "Twin Moons", "The Landing", "Star Serpent", "The Offering",
 	"Eye Pyramid", "Comet Rain", "The Council"]
-const PIECE_NAMES := ["A", "B", "C", "D", "E", "F"]
+const PIECE_NAMES := ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
 const ROW_NAMES := ["top", "middle", "bottom"]
 const COL_NAMES := ["1st", "2nd", "3rd", "4th"]
 
@@ -65,11 +86,9 @@ const SER_C := ["K", "X", "R", "P"]
 const LOOK := {"O": "Q", "Q": "O", "D": "O", "C": "G", "G": "C", "3": "8", "8": "3", "5": "6", "6": "5",
 	"K": "X", "X": "K", "R": "P", "P": "R"}
 const VENT_COUNT := 9
-const GHOSTS := 3
-## Breaker panel (elevator code): 12 breakers, tags L(ift) / P(ump) / F(an).
-const BREAKERS := 12
+## Breaker panel (elevator code): 8 breakers, tags L(ift) / P(ump) / F(an).
+const BREAKERS := 8
 const BUS := {"L": "LIFT", "P": "PUMP", "F": "FAN"}
-const CODE_PARTS := ["floor", "note", "breakers"]
 
 var agent_view := {}
 var partner_view := {}
@@ -86,31 +105,60 @@ static func slot_text(slot: int) -> String:
 
 ## burst > 0 forces the burst vent number (tests); otherwise random.
 func deal(rng: RandomNumberGenerator, burst := 0) -> void:
-	var ids: Array = SYMBOLS.keys()
-	var plates: Array = ids.duplicate()
+	# the 20 symbols: start at 4 per family, 3 random moves; every family 2..6, grey + alien never below 4
+	var counts := {}
+	for f: String in FAMILIES:
+		counts[f] = 4
+	var moves := 0
+	while moves < 3:
+		var src: String = FAMILIES[rng.randi() % FAMILIES.size()]
+		var dst: String = FAMILIES[rng.randi() % FAMILIES.size()]
+		var low := 4 if src in ["grey", "alien"] else 2
+		if src == dst or counts[src] <= low or counts[dst] >= 6:
+			continue
+		counts[src] -= 1
+		counts[dst] += 1
+		moves += 1
+	var plates: Array = []
+	for f: String in FAMILIES:
+		var fam: Array = SYMBOLS.keys().filter(func(id: String): return id.get_slice("_", 0) == f)
+		_shuffle(fam, rng)
+		plates.append_array(fam.slice(0, counts[f]))
 	_shuffle(plates, rng)
-	var rot: Array = []
-	for i in PLATE_COUNT:
-		rot.append(rng.randf_range(0.0, TAU))      # every plate sits at a random angle
-	var seq: Array = ids.duplicate()
-	_shuffle(seq, rng)
-	seq = seq.slice(0, SEQ_LEN)
-	# mosaic: one of 8 pictures, 6 random holes, 6 of the 10 glyphs, one per hole
+	# ring lock: per sync, the 20 symbols split across the 4 dials, a start position per dial
+	# (never already on target) and one target per dial
+	var rounds: Array = []
+	var targets: Array = []
+	for r in SYNCS:
+		var mix: Array = plates.duplicate()
+		_shuffle(mix, rng)
+		var dials: Array = []
+		var start: Array = []
+		var tgt: Array = []
+		for i in DIALS:
+			var d: Array = mix.slice(i * WEDGES, (i + 1) * WEDGES)
+			var t := rng.randi() % WEDGES
+			dials.append(d)
+			tgt.append(d[t])
+			start.append((t + 1 + rng.randi() % (WEDGES - 1)) % WEDGES)
+		rounds.append({"dials": dials, "start": start})
+		targets.append(tgt)
+	# mosaic: one of 8 pictures, 10 random holes, 10 of the 20 symbols as the pieces, one per hole
 	var picture := rng.randi() % PICTURES.size()
 	var cells: Array = range(SLOTS)
 	_shuffle(cells, rng)
 	var holes: Array = cells.slice(0, HOLES)
 	holes.sort()
-	var glyphs: Array = GLYPHS.keys()
-	_shuffle(glyphs, rng)
-	glyphs = glyphs.slice(0, HOLES)
+	var pieces: Array = plates.duplicate()
+	_shuffle(pieces, rng)
+	pieces = pieces.slice(0, HOLES)
 	var key := {}
 	for i in HOLES:
-		key[glyphs[i]] = holes[i]
-	var tray: Array = glyphs.duplicate()
+		key[pieces[i]] = holes[i]
+	var tray: Array = pieces.duplicate()
 	_shuffle(tray, rng)
-	agent_view = {"plates": plates, "rot": rot, "tray": tray, "holes": holes, "picture": picture}
-	partner_view = {"sequence": seq, "piece_key": key, "picture": picture}
+	agent_view = {"plates": plates, "rounds": rounds, "tray": tray, "holes": holes, "picture": picture}
+	partner_view = {"targets": targets, "piece_key": key, "picture": picture}
 	_deal_vents(rng, burst)
 	_deal_lift(rng)
 
@@ -124,77 +172,33 @@ func _deal_vents(rng: RandomNumberGenerator, burst: int) -> void:
 			used[s] = true
 			serials.append(s)
 	var b: int = (burst - 1) if burst > 0 else rng.randi() % VENT_COUNT
-	# ghosts: lines in other rooms whose serial is ONE lookalike character away from a serial in here.
-	# Ghost 0 is the burst serial's twin and carries the same burst signature.
-	var ghosts: Array = []
-	var bases: Array = [b]
-	var others: Array = range(VENT_COUNT).filter(func(i): return i != b)
-	_shuffle(others, rng)
-	bases.append_array(others.slice(0, GHOSTS - 1))
-	for bi in bases:
-		var g := _twin(serials[bi], used, rng)
-		used[g] = true
-		ghosts.append(g)
-	var rows: Array = []
-	for i in VENT_COUNT:
-		rows.append(_row(serials[i], rng))
-	for g in ghosts:
-		rows.append(_row(g, rng))
-	_signature(rows[b], true, rng)
-	_signature(rows[VENT_COUNT], true, rng)                 # the burst twin (other room)
-	# decoys: pressure falling only / steam rising only
-	var pool: Array = others.slice(GHOSTS - 1)
-	_signature(rows[pool[0]], false, rng)
-	rows[pool[0]]["p_trend"] = -1
-	rows[pool[1]]["s_trend"] = 1
-	rows[VENT_COUNT + 1]["s_trend"] = 1
-	_shuffle(rows, rng)
-	agent_view["vents"] = {"serials": serials}
-	partner_view["vents"] = {"rows": rows}
+	agent_view["vents"] = {"serials": serials, "leak": b}
+	var mains: Array = []
+	var bleed: Array = []
+	for m in 3:
+		mains.append(serials.slice(m * 3, m * 3 + 3))
+		bleed.append(serials[m * 3 + rng.randi() % 3])
+	partner_view["vents"] = {"mains": mains, "bleed": bleed}      # one random bleed tap per main
 
-func _row(serial: String, rng: RandomNumberGenerator) -> Dictionary:
-	return {"serial": serial, "kpa": rng.randi_range(380, 520), "p_trend": [0, 1, 0][rng.randi() % 3],
-		"steam": rng.randi_range(4, 30), "s_trend": [0, -1, 0][rng.randi() % 3]}
+## Vent index i (0-8) hangs off main i/3 (= world duct column).
+static func main_of(i: int) -> int:
+	@warning_ignore("integer_division")
+	return i / 3
 
-func _signature(r: Dictionary, burst: bool, rng: RandomNumberGenerator) -> void:
-	r["p_trend"] = -1 if burst else 1
-	r["s_trend"] = 1 if burst else 0
-	r["kpa"] = rng.randi_range(150, 260) if burst else r["kpa"]
-	r["steam"] = rng.randi_range(55, 90) if burst else r["steam"]
-
-## One character swapped for its lookalike, not already used.
-func _twin(s: String, used: Dictionary, rng: RandomNumberGenerator) -> String:
-	var spots: Array = [0, 1, 3]
-	_shuffle(spots, rng)
-	for k in spots:
-		var t := s
-		t[k] = LOOK[s[k]]
-		if not used.has(t):
-			return t
-	var u := s                  # all three twins taken: change two characters
-	u[0] = LOOK[s[0]]
-	u[3] = LOOK[s[3]]
-	return u
-
-static func is_burst(r: Dictionary) -> bool:
-	return r["p_trend"] == -1 and r["s_trend"] == 1
-
-## Host rule: is vent n (1-9, the agent's key) the burst one?
+## Host rule: is vent n (1-9, the agent's key) the leaking one?
 func check_vent(n: int) -> bool:
-	if n < 1 or n > VENT_COUNT:
-		return false
-	var serial: String = agent_view["vents"]["serials"][n - 1]
-	for r in partner_view["vents"]["rows"]:
-		if r["serial"] == serial:
-			return is_burst(r)
-	return false
+	return n == burst_vent()
 
-## Host/test helper: the burst vent's number.
+## Host/test helper: the leak vent's number.
 func burst_vent() -> int:
-	for n in range(1, VENT_COUNT + 1):
-		if check_vent(n):
-			return n
-	return 0
+	return agent_view["vents"]["leak"] + 1
+
+func leak_serial() -> String:
+	return serial_of(burst_vent())
+
+## Host rule: the van selected a serial. 1-9 = the vent in this room with that serial, 0 = no such valve.
+func valve(serial: String) -> int:
+	return agent_view["vents"]["serials"].find(serial) + 1
 
 # ---------------------------------------------------------------- elevator
 func _deal_lift(rng: RandomNumberGenerator) -> void:
@@ -202,80 +206,95 @@ func _deal_lift(rng: RandomNumberGenerator) -> void:
 	for i in BREAKERS:
 		tags.append(["L", "P", "F"][i % 3])
 	_shuffle(tags, rng)
-	var count_tag: String = ["L", "P", "F"][rng.randi() % 3]
-	var brk: Array = []
+	# tags = 3 L, 3 P, 2 F (i % 3 over 8)
+	var idx: Array = range(BREAKERS)
+	_shuffle(idx, rng)
+	partner_view["lift"] = {"bus": tags, "jumpers": [[idx[0], idx[1]], [idx[2], idx[3]]]}
+	agent_view["lift"] = {"floor": rng.randi_range(1, 9), "lamps": []}
+	while true:
+		var lamps: Array = []
+		for i in BREAKERS:
+			lamps.append(rng.randf() < 0.5)
+		agent_view["lift"]["lamps"] = lamps
+		if not tripped() and _min_flips() >= 3:
+			break
+
+## Fewest flips that solve the current lamps (flips commute, so each breaker is flipped 0 or 1 times).
+func _min_flips() -> int:
+	var start: Array = agent_view["lift"]["lamps"].duplicate()
+	var best := BREAKERS
+	for mask in 1 << BREAKERS:
+		var n := 0
+		for i in BREAKERS:
+			if mask & (1 << i):
+				flip(i)
+				n += 1
+		if solved():
+			best = mini(best, n)
+		agent_view["lift"]["lamps"] = start.duplicate()
+	return best
+
+## Host rule: the agent flips breaker i (0-based); a jumper source drags its partner along.
+func flip(i: int) -> void:
+	var lamps: Array = agent_view["lift"]["lamps"]
+	lamps[i] = not lamps[i]
+	for j in partner_view["lift"]["jumpers"]:
+		if j[0] == i:
+			lamps[j[1]] = not lamps[j[1]]
+
+## All the van ever sees of the panel: per bus [lamps on, total].
+func meters() -> Dictionary:
+	var m := {"L": [0, 0], "P": [0, 0], "F": [0, 0]}
 	for i in BREAKERS:
-		brk.append({"num": i + 1, "tag": tags[i], "on": rng.randf() < 0.5})
-	# at least one counted breaker ON, and at least one counted breaker OFF (so the count matters)
-	var mine: Array = brk.filter(func(x): return x["tag"] == count_tag)
-	mine[0]["on"] = true
-	mine[1]["on"] = false
-	var order: Array = CODE_PARTS.duplicate()
-	_shuffle(order, rng)
-	agent_view["lift"] = {"floor": rng.randi_range(1, 9), "breakers": brk}
-	partner_view["lift"] = {"note": rng.randi_range(1, 9), "order": order, "count": count_tag}
+		var c: Array = m[partner_view["lift"]["bus"][i]]
+		c[1] += 1
+		if agent_view["lift"]["lamps"][i]:
+			c[0] += 1
+	return m
 
-func breaker_count() -> int:
-	var tag: String = partner_view["lift"]["count"]
-	return agent_view["lift"]["breakers"].filter(func(x): return x["tag"] == tag and x["on"]).size()
+func solved() -> bool:
+	var m := meters()
+	return m["L"][0] == m["L"][1] and m["P"][0] == 0
 
-## Host rule: the 3-digit lift code (needs both views).
-func code() -> Array:
-	var c: Array = []
-	for part in partner_view["lift"]["order"]:
-		match part:
-			"floor": c.append(agent_view["lift"]["floor"])
-			"note": c.append(partner_view["lift"]["note"])
-			"breakers": c.append(breaker_count())
-	return c
+func tripped() -> bool:
+	var m := meters()
+	return m["L"][0] * 2 > m["L"][1] and m["P"][0] * 2 > m["P"][1]
 
 # ---------------------------------------------------------------- door + mosaic
-func check_plate(step: int, plate_idx: int) -> bool:
-	return agent_view["plates"][plate_idx] == partner_view["sequence"][step]
+## Host rule: in sync round r, is every dial turned so its target sits under the pointer?
+func check_sync(r: int, pos: Array) -> bool:
+	for i in DIALS:
+		if agent_view["rounds"][r]["dials"][i][pos[i]] != partner_view["targets"][r][i]:
+			return false
+	return true
+
+## Host/test helper: the wedge each dial must point at in round r.
+func solution(r: int) -> Array:
+	var out: Array = []
+	for i in DIALS:
+		out.append(agent_view["rounds"][r]["dials"][i].find(partner_view["targets"][r][i]))
+	return out
+
+## Which dials are wrong (host only; the agent hears only how many).
+func wrong_dials(r: int, pos: Array) -> int:
+	var n := 0
+	for i in DIALS:
+		if agent_view["rounds"][r]["dials"][i][pos[i]] != partner_view["targets"][r][i]:
+			n += 1
+	return n
 
 ## Host-side rule: does the piece the agent holds belong in this slot?
 func check_mosaic(piece: int, slot: int) -> bool:
 	return partner_view["piece_key"][agent_view["tray"][piece]] == slot
 
-# ---------------------------------------------------------------- van-side helpers (partner_view only)
-## The serials whose telemetry shows the burst signature (one is in the agent's room, one is not).
-static func burst_serials(pv: Dictionary) -> Array:
-	var out: Array = []
-	for r in pv["vents"]["rows"]:
-		if is_burst(r):
-			out.append(r["serial"])
-	return out
-
-## The sticky note on the van's dash: digit order, the van's own digit, which breakers to count.
-static func note_text(pv: Dictionary) -> String:
-	var l: Dictionary = pv["lift"]
-	var parts: Array = []
-	for p in l["order"]:
-		match p:
-			"floor": parts.append("FLOOR SIGN")
-			"note": parts.append(str(l["note"]))
-			"breakers": parts.append("HOW MANY %s BREAKERS ARE ON" % BUS[l["count"]])
-	return "LIFT OVERRIDE:  " + "  ·  ".join(parts)
-
-## The code as the van works it out once the agent has read out the floor sign and the breakers.
-## breakers = [{num, tag, on}, ...] as the agent sees them.
-static func code_from(pv: Dictionary, floor_n: int, breakers: Array) -> Array:
-	var l: Dictionary = pv["lift"]
-	var n := 0
-	for b in breakers:
-		if b["tag"] == l["count"] and b["on"]:
-			n += 1
-	var c: Array = []
-	for p in l["order"]:
-		c.append({"floor": floor_n, "note": l["note"], "breakers": n}[p])
-	return c
-
 # ---------------------------------------------------------------- agent-side helpers (agent_view only)
-static func breaker_text(av: Dictionary) -> String:
+static func lamps_text(av: Dictionary) -> String:
 	var a: Array = []
-	for b in av["lift"]["breakers"]:
-		a.append("%d%s %s" % [b["num"], b["tag"], "ON" if b["on"] else "off"])
+	for i in BREAKERS:
+		a.append("%d %s" % [i + 1, "ON" if av["lift"]["lamps"][i] else "off"])
 	return "  ".join(a)
+
+# ---------------------------------------------------------------- vent serial by number (1-9)
 
 func serial_of(n: int) -> String:
 	return agent_view["vents"]["serials"][n - 1]

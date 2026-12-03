@@ -18,6 +18,10 @@ var route_t := 0.0
 var stuck_said := false
 var piece := -1
 var placed := {}
+var bleed := -1                   # vent index the van told us to bleed
+var last_lamps := ""
+var set_round := -1
+var set_dials := {}          # dials set from the van's calls this round
 
 func _init(game: Node) -> void:
 	g = game
@@ -44,16 +48,22 @@ func tick(d: float) -> void:
 			_once("pipe", "…ugh. I'm pinned under a pipe and the water's rising. Lifting it — talk to me.")
 			g.in_e = true
 		S.VENTS:
-			g.in_e = false
-			var ser: Array = av["vents"]["serials"]
-			var parts: Array = []
-			for i in ser.size():
-				parts.append("%d: %s" % [i + 1, ser[i]])
-			_once("vents", "I'm up. Nine vents, ALL steaming — can't see which one's blowing. Serials on them — " + ",  ".join(parts) + ". Which one?")
-			_answer("vent")
+			var leak: int = av["vents"]["leak"]
+			_once("vents", "Pipe %d is pouring! Serial on it: %s." % [leak + 1, av["vents"]["serials"][leak]])
+			g.in_e = bleed >= 0
+			if bleed >= 0:
+				var vp: Vector3 = g.world.vent_info[bleed]["pos"]
+				g.player.position = Vector3(vp.x, 0, vp.z)
+			_answer("bleed")
 		S.ELEVATOR:
-			var lift: Dictionary = av["lift"]
-			_once("lift", "Lift's coming down on me! Floor sign says SUBLEVEL %d. Breaker panel: %s." % [lift["floor"], DoorData.breaker_text(av)])
+			g.in_e = false
+			if not g.code_ok:
+				g.player.position = World.POS_BREAKERS
+				var lamps_now := DoorData.lamps_text(av)
+				if lamps_now != last_lamps:
+					last_lamps = lamps_now
+					radio("Breaker lamps: " + lamps_now)
+				_answer("flip")
 			_route(d)
 		S.DOOR_WALK:
 			g.in_e = false
@@ -64,7 +74,7 @@ func tick(d: float) -> void:
 				said["touch"] = true
 				g.player.position = World.POS_DOOR + Vector3(-1.5, 0, 0)
 				g.press_interact()
-				radio("There's a DOOR. Sixteen plates on it, every one twisted round a different way. Call them — one at a time.")
+				radio("There's a DOOR. Four stone dials under it, symbols all round them, and a lever. Call me the symbols.")
 		S.DOOR:
 			_answer("plate")
 		S.MOSAIC:
@@ -73,9 +83,9 @@ func tick(d: float) -> void:
 					if not placed.has(p):
 						piece = p
 						break
-				radio("Piece %s: %s. Where does it go?" % [DoorData.PIECE_NAMES[piece], DoorData.GLYPHS[av["tray"][piece]]])
+				radio("Piece %s: %s. Where does it go?" % [DoorData.PIECE_NAMES[piece], DoorData.SYMBOLS[av["tray"][piece]]["name"]])
 			_answer("slot")
-	heard = heard.filter(func(a): return a.get("kind", "") in ["vent", "plate", "slot"])
+	heard = heard.filter(func(a): return a.get("kind", "") in ["bleed", "flip", "plate", "slot"])
 
 ## Act on the van's calls for the current beat (one per reaction time).
 func _answer(kind: String) -> void:
@@ -87,17 +97,29 @@ func _answer(kind: String) -> void:
 		return
 	wait = REACT
 	match kind:
-		"vent":
-			var n: int = av["vents"]["serials"].find(a["value"]) + 1
-			if n <= 0:
+		"bleed":
+			bleed = av["vents"]["serials"].find(a["value"])
+			if bleed < 0:
 				radio("There's no %s on any vent in here." % a["value"])
 			else:
-				radio("Shutting vent %d — %s." % [n, a["value"]])
-				g.press_vent(n)
+				radio("Under %s — bleeding it!" % a["value"])
+		"flip":
+			g.flip_breaker(int(a["value"]))
 		"plate":
-			var idx: int = av["plates"].find(a["value"])
-			if idx >= 0:
-				g.press_plate(idx)
+			# find the dial holding the called symbol this round, turn it there; lever once all 4 are set
+			if set_round != g.door_step:
+				set_round = g.door_step
+				set_dials.clear()
+			var dl: Array = av["rounds"][g.door_step]["dials"]
+			for i in dl.size():
+				var k: int = dl[i].find(a["value"])
+				if k >= 0:
+					while g.dial_pos[i] != k:
+						g.turn_dial(i, 1)
+					set_dials[i] = true
+			if set_dials.size() >= dl.size():
+				set_dials.clear()
+				g.pull_sync()
 		"slot":
 			if piece >= 0 and g.place_mosaic(piece, int(a["value"])):
 				placed[piece] = true
@@ -105,7 +127,7 @@ func _answer(kind: String) -> void:
 			else:
 				radio("Spat it back out! Wrong hole.")
 
-## Elevator: side door once the van's code is in; crawl only while the van holds the lift; then jam.
+## Elevator: side door once LIFT power is on; crawl only while the van holds the lift; then jam.
 func _route(d: float) -> void:
 	if not g.code_ok:
 		return

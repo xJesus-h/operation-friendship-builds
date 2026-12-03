@@ -29,6 +29,7 @@ var door_panel: Panel
 var water_tint: ColorRect
 var breath_lbl: Label
 var breath_bar: ProgressBar
+var steps_lbl: Label
 
 func build() -> void:
 	water_tint = _rect(Rect2(0, 0, 1280, 720), Color(0.1, 0.35, 0.6, 0.0))
@@ -43,6 +44,7 @@ func build() -> void:
 	hack_bar.max_value = 3.0
 	hack_bar.show_percentage = false
 	add_child(hack_bar)
+	steps_lbl = _lbl(Rect2(24, 180, 520, 140), 18, HORIZONTAL_ALIGNMENT_LEFT, Color(0.85, 0.95, 0.9))
 	caption_lbl = _lbl(Rect2(0, 126, 1280, 34), 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 0.6, 0.3))
 	ring = Ring.new()
 	ring.position = Vector2(640, 360)
@@ -91,6 +93,13 @@ func _lbl(r: Rect2, fs: int, align: int, col := Color.WHITE) -> Label:
 	l.add_theme_constant_override("outline_size", 6)
 	add_child(l)
 	return l
+
+## Tutorial step card: [[text, done], ...]; done steps get a tick.
+func set_steps(steps: Array) -> void:
+	var a: Array = []
+	for s in steps:
+		a.append(("✓ " if s[1] else "○ ") + s[0])
+	steps_lbl.text = "\n".join(a)
 
 func set_hack(text: String, value: float, on: bool) -> void:
 	hack_lbl.visible = on

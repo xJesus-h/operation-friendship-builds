@@ -6,3 +6,5 @@ float vnoise(vec2 p) {
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// three-octave value noise for grime / stains
+float fbm(vec2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.3 + 17.0) * 0.3 + vnoise(p * 5.1 + 41.0) * 0.15; }

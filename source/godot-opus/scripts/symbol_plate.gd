@@ -18,12 +18,9 @@ var cell := -1
 var hole := false       # empty frame socket (agent side, until the piece is in)
 var key_glyph := ""     # van side: the glyph that belongs in this cell
 var done := false       # van side: the agent has filled this hole
-var glyph := ""
 
 func _draw() -> void:
-	if glyph != "":
-		draw_glyph(self, glyph, size / 2.0, min(size.x, size.y) * 0.32)
-	elif cell >= 0:
+	if cell >= 0:
 		if hole:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.07, 0.06))
 			draw_rect(Rect2(Vector2(5, 5), size - Vector2(10, 10)), Color(0.3, 0.27, 0.22), false, 2.0)
@@ -36,7 +33,7 @@ func _draw() -> void:
 			draw_set_transform(Vector2.ZERO)
 		if key_glyph != "":
 			draw_circle(size / 2.0, size.x * 0.3, Color(1, 1, 1, 0.3 if done else 0.9))
-			draw_glyph(self, key_glyph, size / 2.0, size.x * 0.2)
+			draw_symbol(self, key_glyph, size / 2.0, size.x * 0.22)
 			draw_rect(Rect2(Vector2(2, 2), size - Vector2(4, 4)), Color(0.35, 0.9, 0.4) if done else Color(1, 0.55, 0.15), false, 3.0)
 	elif sym_id != "":
 		draw_set_transform(size / 2.0, rot)
@@ -57,7 +54,7 @@ static func _ring(c: CanvasItem, o: Vector2, rx: float, ry: float, w: float) -> 
 
 static func draw_symbol(c: CanvasItem, id: String, o: Vector2, r: float) -> void:
 	var w: float = max(2.0, r * 0.07)
-	if id.begins_with("g_"):
+	if _tex.has(id) or ResourceLoader.exists("res://art/symbols/%s.svg" % id):   # door symbols (art/symbols)
 		if not _tex.has(id):
 			_tex[id] = load("res://art/symbols/%s.svg" % id)
 		var tex: Texture2D = _tex[id]
@@ -76,46 +73,6 @@ static func draw_symbol(c: CanvasItem, id: String, o: Vector2, r: float) -> void
 		for k in [-0.5, 0.0, 0.5]:
 			c.draw_circle(o + Vector2(k * r, 0.17 * r), r * 0.08, Color(1, 0.9, 0.2))
 
-## Mosaic piece backs: coloured shapes, in same-colour lookalike pairs.
-static func draw_glyph(c: CanvasItem, id: String, o: Vector2, r: float) -> void:
-	var col: Color = {"red": Color(0.9, 0.2, 0.2), "blue": Color(0.2, 0.45, 0.95), "green": Color(0.2, 0.7, 0.3),
-		"yellow": Color(0.95, 0.8, 0.1), "purple": Color(0.6, 0.3, 0.8)}[id.get_slice("_", 1)]
-	var w := r * 0.18
-	match id.get_slice("_", 0):
-		"tri":
-			c.draw_colored_polygon(PackedVector2Array([o + Vector2(0, -r), o + Vector2(r, r * 0.8), o + Vector2(-r, r * 0.8)]), col)
-		"dia":
-			c.draw_colored_polygon(PackedVector2Array([o + Vector2(0, -r), o + Vector2(r * 0.7, 0), o + Vector2(0, r), o + Vector2(-r * 0.7, 0)]), col)
-		"circle":
-			c.draw_circle(o, r, col)
-		"ring":
-			c.draw_arc(o, r * 0.85, 0, TAU, 32, col, w * 1.3)
-		"square":
-			c.draw_rect(Rect2(o - Vector2(r, r) * 0.85, Vector2(r, r) * 1.7), col)
-		"cross":
-			c.draw_rect(Rect2(o - Vector2(r, r * 0.3), Vector2(r * 2, r * 0.6)), col)
-			c.draw_rect(Rect2(o - Vector2(r * 0.3, r), Vector2(r * 0.6, r * 2)), col)
-		"star":
-			var pts := PackedVector2Array()
-			for i in 10:
-				var a := -PI / 2 + i * PI / 5
-				pts.append(o + Vector2(cos(a), sin(a)) * (r if i % 2 == 0 else r * 0.42))
-			c.draw_colored_polygon(pts, col)
-		"arrow":
-			c.draw_colored_polygon(PackedVector2Array([o + Vector2(0, -r), o + Vector2(r, 0), o + Vector2(r * 0.35, 0),
-				o + Vector2(r * 0.35, r), o + Vector2(-r * 0.35, r), o + Vector2(-r * 0.35, 0), o + Vector2(-r, 0)]), col)
-		"wave":
-			var pts := PackedVector2Array()
-			for i in 25:
-				var t := i / 24.0
-				pts.append(o + Vector2((t * 2 - 1) * r, sin(t * TAU * 1.5) * r * 0.4))
-			c.draw_polyline(pts, col, w)
-		"zig":
-			var pts := PackedVector2Array()
-			for i in 6:
-				pts.append(o + Vector2((i / 5.0 * 2 - 1) * r, (-0.4 if i % 2 == 0 else 0.4) * r))
-			c.draw_polyline(pts, col, w)
-
 ## The 8 mosaic pictures (one per run), 440 x 330, cut into 4 x 3 cells of 110.
 const PIC_BG := [Color(0.78, 0.7, 0.5), Color(0.2, 0.22, 0.4), Color(0.55, 0.72, 0.6), Color(0.32, 0.2, 0.34),
 	Color(0.82, 0.58, 0.36), Color(0.62, 0.6, 0.5), Color(0.12, 0.14, 0.24), Color(0.5, 0.62, 0.72)]
@@ -129,9 +86,9 @@ static func draw_picture(c: CanvasItem, idx: int) -> void:
 	var blue := Color(0.3, 0.5, 0.9)
 	match idx % 8:
 		0:  # The Watcher: one big alien face, spiral eyes in the top corners, blue stones bottom right
-			draw_symbol(c, "g_dot_fork_claw_up", Vector2(220, 170), 120)
-			draw_symbol(c, "g_dot_tee_claw_up", Vector2(55, 55), 40)
-			draw_symbol(c, "g_slit_tee_claw_up", Vector2(385, 55), 40)
+			draw_symbol(c, "grey_dot_ring_plain", Vector2(220, 170), 120)
+			draw_symbol(c, "alien_dot_tee_up", Vector2(55, 55), 40)
+			draw_symbol(c, "alien_slit_tee_up", Vector2(385, 55), 40)
 			for p in [Vector2(370, 270), Vector2(400, 295), Vector2(355, 305)]:
 				c.draw_circle(p, 10, blue)
 			draw_symbol(c, "planet", Vector2(55, 275), 40)
@@ -147,8 +104,8 @@ static func draw_picture(c: CanvasItem, idx: int) -> void:
 			c.draw_colored_polygon(PackedVector2Array([Vector2(190, 110), Vector2(250, 110), Vector2(330, 300), Vector2(110, 300)]), Color(1, 1, 0.7, 0.45))
 			draw_symbol(c, "ufo", Vector2(220, 90), 80)
 			c.draw_rect(Rect2(0, 290, 440, 40), Color(0.3, 0.45, 0.25))
-			draw_symbol(c, "g_dot_fork_flat_up", Vector2(60, 250), 35)
-			draw_symbol(c, "g_slit_fork_claw_down", Vector2(390, 250), 35)
+			draw_symbol(c, "grey_dot_dot_plain", Vector2(60, 250), 35)
+			draw_symbol(c, "grey_slit_ring_plain", Vector2(390, 250), 35)
 		3:  # Star Serpent: a long serpent waving across, stars above and below
 			var pts := PackedVector2Array()
 			for i in 41:
@@ -166,15 +123,15 @@ static func draw_picture(c: CanvasItem, idx: int) -> void:
 			for k in 8:
 				var a := TAU * k / 8
 				c.draw_line(Vector2(220, 130) + Vector2(cos(a), sin(a)) * 48, Vector2(220, 130) + Vector2(cos(a), sin(a)) * 90, Color(0.4, 0.95, 0.9), 5)
-			draw_symbol(c, "g_slit_fork_claw_up", Vector2(55, 260), 40)
-			draw_symbol(c, "g_slit_fork_claw_up", Vector2(385, 260), 40)
+			draw_symbol(c, "capybara_dot_whiskers_bare", Vector2(55, 260), 40)
+			draw_symbol(c, "capybara_slit_whiskers_bare", Vector2(385, 260), 40)
 		5:  # Eye Pyramid: pyramid with an eye, sun rays behind
 			for k in 12:
 				var a := PI + PI * k / 11
 				c.draw_line(Vector2(220, 300), Vector2(220, 300) + Vector2(cos(a), sin(a)) * 300, gold.darkened(0.2), 6)
 			c.draw_colored_polygon(PackedVector2Array([Vector2(220, 40), Vector2(400, 320), Vector2(40, 320)]), Color(0.55, 0.45, 0.3))
 			c.draw_polyline(PackedVector2Array([Vector2(220, 40), Vector2(400, 320), Vector2(40, 320), Vector2(220, 40)]), INK, 5)
-			draw_symbol(c, "g_dot_tee_flat_down", Vector2(220, 200), 50)
+			draw_symbol(c, "alien_dot_fork_up", Vector2(220, 200), 50)
 		6:  # Comet Rain: comets streaking diagonally, a ringed planet
 			for p in [Vector2(80, 60), Vector2(260, 40), Vector2(170, 180), Vector2(370, 150), Vector2(60, 260), Vector2(300, 280)]:
 				c.draw_line(p, p + Vector2(-70, -45), Color(0.9, 0.9, 1.0, 0.6), 8)
@@ -183,9 +140,9 @@ static func draw_picture(c: CanvasItem, idx: int) -> void:
 		7:  # The Council: three aliens side by side
 			for k in 3:
 				c.draw_rect(Rect2(25 + k * 140, 250, 110, 80), Color(0.4, 0.35, 0.3))
-			draw_symbol(c, "g_slit_fork_flat_down", Vector2(80, 160), 55)
-			draw_symbol(c, "g_dot_tee_claw_down", Vector2(220, 140), 65)
-			draw_symbol(c, "g_slit_tee_flat_up", Vector2(360, 160), 55)
+			draw_symbol(c, "grey_slit_dot_plain", Vector2(80, 160), 55)
+			draw_symbol(c, "grey_dot_ring_antennae", Vector2(220, 140), 65)
+			draw_symbol(c, "grey_slit_ring_plain", Vector2(360, 160), 55)
 			_star(c, Vector2(220, 30), 18, gold)
 
 static func _star(c: CanvasItem, o: Vector2, r: float, col: Color) -> void:

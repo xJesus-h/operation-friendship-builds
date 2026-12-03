@@ -1,22 +1,27 @@
 extends Panel
-## Agent's close-up of the living door: 16 plates (Simon Says, each plate turned at a random angle),
-## then the broken mosaic: a 4 x 3 frame showing one of 8 pictures with 6 empty holes, and 6 face-down
-## pieces (agent sees only a coloured glyph). Clicking a piece = picking it up (solo: reading it out).
-## Only shows agent_view data. Emits what the agent pressed; game.gd applies the rules.
+## Agent's close-up of the living door: the RING LOCK (4 dials x 5 symbols; turn each dial with its
+## arrows, pull the lever to sync; 4 syncs), then the broken mosaic: a 4 x 3 frame showing one of 8
+## pictures with 10 empty holes, and 10 pieces, each showing a door symbol. Clicking a piece = picking
+## it up (solo: reading it out). Only shows agent_view data. Emits what the agent did; game.gd judges.
 
-signal plate_pressed(idx: int)
+signal dial_turned(i: int, dir: int)
+signal sync_pulled
 signal mosaic_place(piece: int, slot: int)
 signal mosaic_ask(piece: int)
 
 const Plate := preload("res://scripts/symbol_plate.gd")
+const Dial := preload("res://scripts/dial_face.gd")
 const DoorData := preload("res://scripts/door_data.gd")
-const C := 88.0    # mosaic cell / piece size
-const PC := 90.0   # door plate size (4 x 4)
+const C := 88.0    # mosaic cell size
+const PZ := 64.0   # mosaic piece size
+const DZ := 148.0  # dial size
 
 var title: Label
-var grid: GridContainer
+var dial_root: Control
+var dials: Array = []
+var lights: Array = []
+var lever: Button
 var mosaic_root: Control
-var plate_btns: Array = []
 var slot_btns: Array = []
 var piece_btns: Array = []
 var tray: Array = []
@@ -32,16 +37,37 @@ func setup(view: Dictionary) -> void:
 	title.position = Vector2(15, 6)
 	title.size = Vector2(600, 28)
 	add_child(title)
-	grid = GridContainer.new()
-	grid.columns = 4
-	grid.position = Vector2(127, 40)
-	add_child(grid)
-	for i in view["plates"].size():
-		var b := _btn(grid, PC)
-		b.pressed.connect(_on_plate.bind(i))
-		var f = _face(b, view["plates"][i], -1, "", PC)
-		f.rot = view["rot"][i]
-		plate_btns.append(b)
+	dial_root = Control.new()
+	add_child(dial_root)
+	var rd: Dictionary = view["rounds"][0]
+	for i in DoorData.DIALS:
+		var x := 9.0 + i * (DZ + 6)
+		var d := Dial.new()
+		d.ids = rd["dials"][i]
+		d.pos = rd["start"][i]
+		d.angle = d.target_angle()
+		d.position = Vector2(x, 44)
+		d.size = Vector2(DZ, DZ)
+		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dial_root.add_child(d)
+		dials.append(d)
+		for k in 2:
+			var b := _btn(dial_root, 56)
+			b.text = ["◀", "▶"][k]
+			b.position = Vector2(x + 14 + k * 64, 200)
+			b.pressed.connect(_on_turn.bind(i, [-1, 1][k]))
+	for k in DoorData.SYNCS:
+		var l := ColorRect.new()
+		l.size = Vector2(22, 22)
+		l.position = Vector2(255 + k * 32, 280)
+		l.color = Color(0.25, 0.27, 0.28)
+		dial_root.add_child(l)
+		lights.append(l)
+	lever = _btn(dial_root, 60)
+	lever.size = Vector2(240, 60)
+	lever.position = Vector2(195, 330)
+	lever.text = "PULL THE LEVER — SYNC"
+	lever.pressed.connect(func(): sync_pulled.emit())
 	mosaic_root = Control.new()
 	mosaic_root.position = Vector2(14, 44)
 	mosaic_root.visible = false
@@ -58,11 +84,11 @@ func setup(view: Dictionary) -> void:
 		b.disabled = not f.hole
 		slot_btns.append(b)
 	for p in tray.size():
-		var b := _btn(mosaic_root)
+		var b := _btn(mosaic_root, PZ)
 		@warning_ignore("integer_division")
-		b.position = Vector2(380 + (p % 2) * (C + 12), (p / 2) * (C + 12))
+		b.position = Vector2(380 + (p % 3) * (PZ + 6), (p / 3) * (PZ + 6))
 		b.pressed.connect(_on_piece.bind(p))
-		_face(b, "", -1, tray[p])
+		_face(b, tray[p], -1, PZ)
 		var l := Label.new()
 		l.text = DoorData.PIECE_NAMES[p]
 		l.position = Vector2(4, 0)
@@ -90,19 +116,18 @@ func _flat(bg: Color, border: Color) -> StyleBoxFlat:
 	sb.set_border_width_all(3)
 	return sb
 
-func _face(b: Button, sym: String, cell: int, glyph := "", sz := C) -> Control:
+func _face(b: Button, sym: String, cell: int, sz := C) -> Control:
 	var s := Plate.new()
 	s.sym_id = sym
 	s.cell = cell
-	s.glyph = glyph
 	s.size = Vector2(sz, sz)
 	s.clip_contents = true
 	s.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(s)
 	return s
 
-func _on_plate(i: int) -> void:
-	plate_pressed.emit(i)
+func _on_turn(i: int, dir: int) -> void:
+	dial_turned.emit(i, dir)
 
 func _on_piece(p: int) -> void:
 	selected = p
@@ -114,28 +139,48 @@ func _on_slot(s: int) -> void:
 	if selected >= 0:
 		mosaic_place.emit(selected, s)
 
-func show_plates(step: int) -> void:
+func show_dials(step: int, pos: Array) -> void:
 	visible = true
-	grid.visible = true
+	dial_root.visible = true
 	mosaic_root.visible = false
-	title.text = "THE DOOR — press the plates in the order the van calls.   Step %d of 6" % (step + 1)
+	set_dials(pos)
+	_title(step)
 
-func flash_plate(i: int, ok: bool) -> void:
-	var b: Button = plate_btns[i]
-	b.modulate = Color(0.4, 1, 0.5) if ok else Color(1, 0.2, 0.2)
-	var tw := b.create_tween()
-	tw.tween_property(b, "modulate", Color.WHITE, 0.6)
+func _title(step: int) -> void:
+	title.text = "THE RING LOCK — sync %d of %d.   TAB: hands on the lock (click dials / the lever)" % [step + 1, DoorData.SYNCS]
+	for k in lights.size():
+		lights[k].color = Color(0.2, 0.95, 0.9) if k < step else Color(0.25, 0.27, 0.28)
+
+func set_dials(pos: Array) -> void:
+	for i in dials.size():
+		dials[i].pos = pos[i]
+		dials[i].queue_redraw()
+
+## After a sync: new symbols on every dial, and the dials whirl into their new start positions.
+func new_round(rd: Dictionary, step: int, pos: Array) -> void:
+	for i in dials.size():
+		dials[i].ids = rd["dials"][i]
+		dials[i].pos = pos[i]
+		dials[i].spin()
+	_title(step)
+
+func flash_wrong() -> void:
+	for d in dials:
+		d.modulate = Color(1, 0.3, 0.3)
+		d.create_tween().tween_property(d, "modulate", Color.WHITE, 0.6)
 
 func glow_all() -> void:
-	title.text = "THE PLATES GLOW. THE DOOR GRINDS OPEN."
-	for b in plate_btns:
-		b.modulate = Color(1.6, 1.5, 0.8)
+	title.text = "ALL FOUR RINGS LOCK. THE DOOR GRINDS OPEN."
+	for l in lights:
+		l.color = Color(0.2, 0.95, 0.9)
+	for d in dials:
+		d.modulate = Color(1.6, 1.5, 0.8)
 
 func show_mosaic() -> void:
 	visible = true
-	grid.visible = false
+	dial_root.visible = false
 	mosaic_root.visible = true
-	title.text = "MOSAIC — describe a piece's glyph; the van names its hole."
+	title.text = "MOSAIC — describe a piece's symbol; the van names its hole."
 
 func lock_piece(piece: int, slot: int) -> void:
 	piece_btns[piece].visible = false

@@ -9,6 +9,7 @@ extends Node
 const Game := preload("res://scripts/game.gd")
 const World := preload("res://scripts/world.gd")
 const DoorData := preload("res://scripts/door_data.gd")
+const Bot := preload("res://scripts/partner_bot.gd")
 const Net := preload("res://scripts/net.gd")
 const VanGame := preload("res://scripts/van_game.gd")
 const VanUI := preload("res://scripts/van_ui.gd")
@@ -107,7 +108,7 @@ func run(_boot: Node) -> void:
 	ok(not v.view.has("plates") and not v.view.has("tray") and not v.view.has("holes") and not v.view["vents"].has("serials")
 		and not v.view["lift"].has("floor") and not v.view["lift"].has("breakers") and not got["snap"].has("plates"),
 		"no agent_view data crossed the wire")
-	ok(ui.vent_rows.size() == 12 and ui.door_syms.size() == 6 and ui.cells.size() == 12, "van UI built from the received data")
+	ok(ui.valve_btns.size() == 9 and ui.door_syms.size() == 4 and ui.cells.size() == 12, "van UI built from the received data")
 	# live CCTV: real cameras in the host's world -> JPEG frames over ENet channel 2 -> van screen
 	var cc := preload("res://scripts/cctv.gd").new()
 	g.add_child(cc)
@@ -126,10 +127,10 @@ func run(_boot: Node) -> void:
 
 	print("--- 3. requests: the host validates")
 	var n0: int = hl.requests
-	v.digit(4)
+	v.crank(1.0)
 	v.hold(true)
 	ok(await until(func(): return hl.requests == n0 + 2), "van requests reach the host")
-	ok(g.code_in.is_empty() and g.lift_p == 0.0, "keypad/brake requests outside the lift beat change nothing")
+	ok(g.crank == 0.0 and g.lift_p == 0.0, "crank/brake requests outside their beats change nothing")
 	v.hold(false)
 	v.ping()
 	ok(await until(func(): return v.snap.get("van_pings", 0) == Game.PING_MAX - 1), "van PING: host accepts it, van sees pings left = %d" % (Game.PING_MAX - 1))
@@ -144,37 +145,72 @@ func run(_boot: Node) -> void:
 	await adv(3.1)
 	g.in_e = false
 	ok(g.state == S.VENTS and await until(func(): return v.st() == "VENTS"), "agent lifts the pipe; van sees VENTS")
-	# VENTS: van has the telemetry, agent has the serials
-	var van_says: Array = DoorData.burst_serials(v.view)                 # "burst signature on X or Y"
-	var serials: Array = g.door.agent_view["vents"]["serials"]
-	var mine := 0
-	for i in serials.size():
-		if serials[i] in van_says:
-			mine = i + 1
-	var wrong_n: int = 1 if mine != 1 else 2
+	ok(await until(func(): return ui.cam_tex[0].get_width() == 64, 6.0) and ui.cam_status[0].text.begins_with("JAMMED"), "pump-room cam is jammed during the vents (van can't see which pipe pours)")
+	# VENTS: agent sees the pouring pipe, van has the manifold; the van works it over ENet
+	var leak: int = g.vent_correct
+	var m: int = DoorData.main_of(leak - 1)
+	var o: int = Game.overflow_of(m)
+	var bi: int = g.door.agent_view["vents"]["serials"].find(v.view["vents"]["bleed"][o])
+	var bp: Vector3 = g.world.vent_info[bi]["pos"]
+	var w1: int = m * 3 + 1 if m * 3 + 1 != leak else m * 3 + 2
+	# first run: practice valve before the clock (both players are human)
+	var tp: float = g.time_left
+	v.select(g.door.serial_of(w1))
+	v.select(Game.TEST_VALVE)
+	await adv(1.0)
+	ok(g.drill == "valve" and g.sel == Game.TEST_VALVE and absf(g.time_left - tp) < 0.01 and await until(func(): return v.snap.get("drill", "") == "valve"),
+		"practice valve: real valves refused, TEST selected, clock stopped")
+	v.crank(1.0)
+	v.patch_cut()
+	await adv(0.5)
+	ok(g.crank == 0.0 and absf(g.time_left - tp) < 0.01, "crank refused until the van patches in; a cut trace costs nothing in practice")
+	v.patch(Game.TEST_VALVE)
+	v.crank(Game.CRANK_RAD + 0.1)
+	ok(await until(func(): return g.drill == "" and g.sel == ""), "van turns the TEST wheel 4 times: practice done, clock runs")
+	v.select(g.door.serial_of(w1))
+	v.patch(g.door.serial_of(w1))
+	v.main(m)
+	ok(await until(func(): return not g.main_open[m] and g.sel == g.door.serial_of(w1)) and await until(func(): return v.snap.get("mains", [])[m] == false),
+		"van selects a valve and shuts its main over ENet; van sees it")
+	g.player.position = Vector3(bp.x, 0, bp.z)
+	g.in_e = true                                   # agent bleeds the overflow main the van named
+	v.crank(Game.CRANK_RAD)
 	var t0: float = g.time_left
-	g.press_vent(wrong_n)
-	await adv(0.05)
-	ok(await until(func(): return v.snap.get("wrong_vents", 0) == 1) and absf(v.time_left() - (t0 - 5.05)) < 0.06, "wrong vent: -5 s on the shared clock, van sees it")
-	g.press_vent(mine)
-	await adv(0.05)
-	ok(g.vent_shut and await until(func(): return v.st() == "ELEVATOR" and v.snap.get("vent_shut", false)), "agent shuts the vent the van identified -> lift beat on both screens")
-	# ELEVATOR: agent reads floor + breakers, van has the note and keys the code over the network
-	var agent_says_floor: int = g.door.agent_view["lift"]["floor"]
-	var agent_says_brk: Array = g.door.agent_view["lift"]["breakers"]
-	var code: Array = DoorData.code_from(v.view, agent_says_floor, agent_says_brk)
-	t0 = g.time_left
-	v.digit(code[0])
-	v.digit(code[1])
-	v.digit((code[2] % 9) + 1)
-	ok(await until(func(): return g.wrong_codes == 1), "van's wrong code reaches the host")
-	await adv(0.05)
-	ok(not g.code_ok and absf(g.time_left - (t0 - 5.05)) < 0.06 and await until(synced), "host rejects it: -5 s, van's clock shows the same")
-	for dg in code:
-		v.digit(dg)
-	ok(await until(func(): return g.code_ok), "van keys the right code over ENet -> host accepts")
+	await adv(10.1)
+	ok(g.vent_bursts == 1 and await until(func(): return v.snap.get("vent_bursts", 0) == 1), "wrong valve cranked shut: pipe floods, van sees it")
+	ok(g.bleeding == o and v.snap.get("bleeding", -1) == o and g.pressure[o] < 0.5, "agent's bleed keeps the overflow main out of the red; van sees it")
+	v.select(g.door.leak_serial())
+	await until(func(): return g.sel == g.door.leak_serial())
+	var tc: float = g.time_left
+	v.patch_cut()
+	await until(func(): return g.time_left < tc - 2.0)
+	ok(g.time_left < tc - 2.5, "a cut trace line costs the van 0:03 (live clock)")
+	v.patch(g.door.leak_serial())
+	v.crank(Game.CRANK_RAD)
+	await adv(0.5)
+	ok(g.vent_shut and await until(func(): return v.st() == "ELEVATOR" and v.snap.get("vent_shut", false)), "van cranks the pouring pipe's valve -> lift beat on both screens")
+	g.in_e = false
+	# ELEVATOR: agent flips breakers (sees lamps), van has the wiring and sees only meters
+	g.player.position = World.POS_BREAKERS
 	await adv(0.1)
-	ok(v.snap.get("code_ok", false), "van sees CODE ACCEPTED")
+	ok(await until(func(): return v.snap.get("meters", {}).has("L")) and not v.snap.has("lamps"), "van sees bus meters, never the lamps")
+	Game.practiced["trip"] = true
+	ok(g.drill == "breaker" and g.flip_breaker(0) and g.drill == "", "agent flips the TEST breaker: practice done")
+	var free: int = v.view["lift"]["jumpers"][0][1]
+	var all_on: Array = []
+	for i in 8:
+		all_on.append(i != free)
+	g.door.agent_view["lift"]["lamps"] = all_on
+	t0 = g.time_left
+	g.flip_breaker(free + 1)
+	await adv(0.05)
+	ok(g.trips == 1 and await until(func(): return v.snap.get("trips", 0) == 1) and absf(g.time_left - (t0 - 5.05)) < 0.06 and await until(synced),
+		"master trip: -5 s on both clocks, panel reset")
+	for i in Bot.plan(v.view, g.door.agent_view["lift"]["lamps"]):   # what the van tells him after hearing the lamps
+		g.flip_breaker(i + 1)
+	ok(await until(func(): return g.code_ok), "agent flips the van's plan -> LIFT power on")
+	await adv(0.1)
+	ok(v.snap.get("code_ok", false), "van sees LIFT POWER ON")
 	g.player.position = World.POS_SIDE_DOOR + Vector3(0, 0, 1)
 	await adv(0.05)
 	g.press_interact()
@@ -225,17 +261,16 @@ func run(_boot: Node) -> void:
 	await adv(0.05)
 	g.press_interact()
 	ok(g.state == S.DOOR, "agent at the door")
-	var van_calls: Array = v.view["sequence"]
-	var plates: Array = g.door.agent_view["plates"]
-	g.press_plate(plates.find(van_calls[0]))
+	ok(v.view["targets"].size() == 4 and not v.view.has("rounds"), "van gets only the 4 rounds of targets")
 	t0 = g.time_left
-	g.press_plate(plates.find(DoorData.SYMBOLS[van_calls[1]]["decoy"]))   # the agent misreads a twisted lookalike
+	g.pull_sync()   # the agent pulls before the van has called: every dial is off
 	await adv(0.05)
-	ok(g.door_step == 0 and await until(func(): return v.snap.get("door_step", -1) == 0 and v.snap.get("wrong_plates", 0) == 1), "agent presses the lookalike: sequence restarts on both screens")
-	for id in van_calls:
-		g.press_plate(plates.find(id))
+	ok(g.door_step == 0 and await until(func(): return v.snap.get("wrong_plates", 0) == 1), "early lever pull: buzz shows on both screens")
+	for r in 4:
+		g.solve_dials()   # stands in for the van reading v.view.targets[r] out
+		g.pull_sync()
 		await adv(0.1)
-	ok(g.door_open and await until(func(): return v.snap.get("door_open", false)), "6 plates in the van's order: door opens")
+	ok(g.door_open and await until(func(): return v.snap.get("door_open", false)), "4 syncs: door opens on both screens")
 	await adv(2.0)
 	# MOSAIC: agent describes the glyph, van names the hole from its key
 	ok(g.state == S.MOSAIC and await until(func(): return v.st() == "MOSAIC"), "mosaic on both screens")
@@ -245,7 +280,7 @@ func run(_boot: Node) -> void:
 		var van_answers: int = v.view["piece_key"][agent_describes]
 		g.place_mosaic(p, van_answers)
 		await adv(0.1)
-	ok(g.state == S.WHITEOUT and await until(func(): return v.snap.get("mosaic", []).size() == 6), "all 6 pieces in: white out, van sees 6/6")
+	ok(g.state == S.WHITEOUT and await until(func(): return v.snap.get("mosaic", []).size() == 10), "all 10 pieces in: white out, van sees 10/10")
 	await adv(6.0)
 	ok(g.state == S.COMPLETE and await until(func(): return v.st() == "COMPLETE"), "MISSION 1 COMPLETE on both screens")
 	ui.refresh()

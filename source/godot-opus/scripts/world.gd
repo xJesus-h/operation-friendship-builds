@@ -35,7 +35,11 @@ var crowbar: MeshInstance3D
 var panel: MeshInstance3D
 var jammed_bar: MeshInstance3D
 var living_door: Node3D
-var plates: Array = []
+var dials: Array = []       # 4 ring-lock dial pivots (spin about X), 5 glyph sprites each
+var dial_ang: Array = [0.0, 0.0, 0.0, 0.0]
+var sync_lights: Array = []
+var lever: Node3D
+var lever_kick := 0.0       # set to 1 on a pull; eases back
 var door_light: OmniLight3D
 var white_light: OmniLight3D
 var hatch: MeshInstance3D
@@ -66,6 +70,8 @@ const FlameShader := preload("res://shaders/flame.gdshader")
 const SmokeShader := preload("res://shaders/smoke.gdshader")
 const WallShader := preload("res://shaders/wall.gdshader")
 const PropPaint := preload("res://shaders/prop_paint.gdshader")
+const StoneGrime := preload("res://shaders/stone_grime.gdshader")
+const GlowFlicker := preload("res://shaders/glow_flicker.gdshader")
 # V5b: surfaces painted with the cutscene's own artwork (crops of the video frames, art/tex/)
 const TEX := {
 	"wall": preload("res://art/tex/wall.png"), "ceiling": preload("res://art/tex/ceiling.png"),
@@ -173,7 +179,7 @@ func build() -> void:
 	env.background_color = Color(0.02, 0.02, 0.04)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.4, 0.55, 0.65)
-	env.ambient_light_energy = 0.7
+	env.ambient_light_energy = 0.55   # darker grade; painted surfaces carry their own light
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.12, 0.11, 0.11)
 	env.fog_density = 0.05
@@ -264,7 +270,10 @@ func build() -> void:
 				l.outline_size = 14
 				l.outline_modulate = Color(0.05, 0.1, 0.2)
 				l.shaded = true
-			vents.append(cyl(pos + Vector3(0, -0.16, 0), 0.07, 0.03, Color(0.55, 0.57, 0.6), true))
+			var vw := cyl(pos + Vector3(0, -0.16, 0), 0.07, 0.03, Color(0.55, 0.57, 0.6), true)
+			for k in 2:   # spokes, so the van's remote motor turning it reads from below
+				box(Vector3(0, -0.025, 0), Vector3(0.17, 0.02, 0.025) if k == 0 else Vector3(0.025, 0.02, 0.17), Color(0.15, 0.15, 0.16), false, 0.0, vw)
+			vents.append(vw)
 			vent_info.append({"num": num, "shape": shape, "colour": cname, "pos": pos})
 	for p in [Vector3(1.5, 1.5, -2), Vector3(4, 1.5, 2.5), Vector3(6.5, 1.5, -1), Vector3(8.5, 1.5, 3), Vector3(5, 1.5, -3.5)]:
 		sprinklers.append(cyl(p, 0.03, 2.9, Color(0.6, 0.85, 1.0, 0.6)))
@@ -438,27 +447,174 @@ func build() -> void:
 		box(Vector3(-0.055, 0.9, s * 0.61), Vector3(0.02, 0.04, 0.82), teal, false, 2.5, living_door)
 		box(Vector3(-0.055, -0.09, s * 1.02), Vector3(0.02, 2.02, 0.04), teal, false, 2.5, living_door)
 	box(Vector3(-0.055, -1.08, 0), Vector3(0.02, 0.04, 2.08), teal, false, 2.5, living_door)   # groove under the plates
-	box(Vector3(-0.051, -0.18, 0), Vector3(0.002, 1.7, 1.94), dark, false, 0.0, living_door)   # recessed panel behind the plate grid
-	for i in 16:   # flush inlays, all on one plane; no outline pass (its hull would stick out)
-		@warning_ignore("integer_division")
-		var pp := Vector3(-0.053, 0.45 - (i / 4) * 0.42, -0.75 + (i % 4) * 0.5)
-		plates.append(box(pp, Vector3(0.004, 0.36, 0.36), Color(0.55, 0.6, 0.66), false, 0.0, living_door))
+	box(Vector3(-0.051, -0.18, 0), Vector3(0.002, 1.7, 1.94), dark, false, 0.0, living_door)   # recessed panel behind the dials
+	_ring_lock(stone, dark, teal)
+	_gate(stone, dark, teal)
 	door_light = light(Vector3(23.0, 1.5, 0), Color(0.7, 0.85, 0.85), 1.0, 8)
 	_dress()
 	white_light = light(Vector3(23.2, 1.5, 0), Color(1, 1, 1), 0.0, 14)
 
-## Each plate's glyph on its front face (ids/angles from door.agent_view, set once after the deal).
-func plate_glyphs(ids: Array, rots: Array) -> void:
-	for i in plates.size():
-		var tex: Texture2D = load("res://art/symbols/%s.svg" % [ids[i]])
-		var sp := Sprite3D.new()
-		sp.texture = tex
-		sp.pixel_size = 0.36 / sqrt(2.0) / tex.get_width()   # fits inside the inlay at any turn
-		sp.shaded = false   # keep the approved teal-on-dark glyph colours
-		sp.position.x = -0.004   # 2 mm in front of the plate face
-		# face -X; roll negated so it turns clockwise like the HUD panel
-		sp.rotation = Vector3(0, -PI / 2, -float(rots[i]))
-		plates[i].add_child(sp)
+## Ring lock on the slab: 4 dials (5 wedges each, pointer on top), 4 sync lights, a lever.
+func _ring_lock(stone: Color, dark: Color, teal: Color) -> void:
+	for i in 4:
+		var z := -0.75 + i * 0.5
+		var pv := Node3D.new()
+		pv.position = Vector3(-0.07, -0.15, z)
+		living_door.add_child(pv)
+		var disc := cyl(Vector3.ZERO, 0.21, 0.05, stone, true, pv)
+		disc.mesh.radial_segments = 20
+		disc.rotation.z = PI / 2   # axis along X, face towards the agent (-X)
+		var rim := cyl(Vector3(0.01, 0, 0), 0.235, 0.04, dark, true, pv)
+		rim.rotation.z = PI / 2
+		for k in 5:
+			var th := k * TAU / 5.0
+			var ln := box(Vector3(-0.026, cos(th + PI / 5) * 0.105, sin(th + PI / 5) * 0.105), Vector3(0.004, 0.21, 0.008), Color(0.05, 0.05, 0.08), false, 0.0, pv)
+			ln.rotation.x = th + PI / 5
+			var sp := Sprite3D.new()
+			sp.shaded = false
+			sp.position = Vector3(-0.03, cos(th) * 0.13, sin(th) * 0.13)
+			sp.rotation = Vector3(0, -PI / 2, -th)   # upright pointing out from the hub, turns with the dial
+			pv.add_child(sp)
+		box(Vector3(-0.1, 0.06, z), Vector3(0.03, 0.05, 0.05), teal, false, 2.5, living_door)   # fixed pointer above the dial
+		dials.append(pv)
+		sync_lights.append(box(Vector3(-0.07, 0.42, -0.36 + i * 0.24), Vector3(0.04, 0.1, 0.1), dark, true, 0.0, living_door))
+	lever = Node3D.new()
+	lever.position = Vector3(-0.08, -0.72, 0)
+	living_door.add_child(lever)
+	box(Vector3(0.02, 0, 0), Vector3(0.06, 0.14, 0.22), dark, true, 0.0, lever)
+	hero(box(Vector3(-0.12, 0.12, 0), Vector3(0.24, 0.05, 0.05), Color(0.85, 0.5, 0.15), true, 0.0, lever))
+	box(Vector3(-0.25, 0.12, 0), Vector3(0.07, 0.09, 0.09), Color(0.85, 0.5, 0.15), true, 0.0, lever)
+
+## Serpent gate dressing (static, world space): feathered serpents up both outer jambs,
+## an alien face on the lintel, two weathered alien heads + rubble at the base. Box-built, ink outlined.
+func _gate(stone: Color, dark: Color, teal: Color) -> void:
+	for s in [-1.0, 1.0]:
+		for k in 12:   # body: a chain of boxes snaking up the outer jamb
+			var y := 0.45 + k * 0.19
+			var zz: float = s * (1.62 + sin(k * 0.9) * 0.1)
+			box(Vector3(23.38, y, zz), Vector3(0.12, 0.17, 0.15), stone if k % 2 else dark, true)
+			if k % 3 == 1:   # feather tufts
+				box(Vector3(23.36, y, zz + s * 0.12), Vector3(0.06, 0.05, 0.12), teal, false, 1.2)
+		var hz: float = s * 1.62   # serpent head at the base, jaw open
+		hero(box(Vector3(23.3, 0.3, hz), Vector3(0.3, 0.2, 0.26), stone, true))
+		box(Vector3(23.12, 0.17, hz), Vector3(0.16, 0.06, 0.22), dark, true)
+		box(Vector3(23.18, 0.36, hz), Vector3(0.02, 0.04, 0.2), teal, false, 2.0)   # eye slit
+		_alien_head(Vector3(23.05, 0.0, s * 1.15), s, stone, dark, teal)
+	# lintel: alien face, big slanted eyes
+	hero(box(Vector3(23.33, 2.82, 0), Vector3(0.08, 0.36, 0.34), stone, true))
+	box(Vector3(23.33, 2.98, 0), Vector3(0.08, 0.1, 0.46), stone, true)
+	for e in [-1.0, 1.0]:
+		var ey := box(Vector3(23.28, 2.86, e * 0.09), Vector3(0.02, 0.06, 0.14), dark, false)
+		ey.rotation.x = e * 0.45
+		box(Vector3(23.27, 2.86, e * 0.09), Vector3(0.01, 0.02, 0.05), teal, false, 2.0)
+	_gate_age(stone, dark, teal)
+
+## Make the gate sit in the facility: grimy stone, tired flickering teal, conduits and cables
+## run into the frame, and a rubble/dust trail on the water in front. Visual only.
+func _gate_age(stone: Color, dark: Color, teal: Color) -> void:
+	var nodes: Array = get_children()
+	for n in living_door.get_children():   # the slab and its long teal veins (not sync lights, pointers or the core)
+		if n is MeshInstance3D and n.material_override is StandardMaterial3D and n.mesh is BoxMesh:
+			var c: Color = n.material_override.albedo_color
+			if c == stone or (c == teal and n.mesh.size[n.mesh.size.max_axis_index()] > 0.5):
+				nodes.append(n)
+	for n in nodes:
+		if not (n is MeshInstance3D and n.material_override is StandardMaterial3D):
+			continue
+		var gp: Vector3 = n.global_position
+		if gp.x < 22.6 or abs(gp.z) > 2.3:
+			continue
+		var m: StandardMaterial3D = n.material_override
+		var sm := ShaderMaterial.new()
+		if m.albedo_color == stone or m.albedo_color == dark:
+			sm.shader = StoneGrime
+			sm.set_shader_parameter("base", m.albedo_color.darkened(0.3))   # sit in the dark corridor grade
+		elif m.albedo_color == teal and m.emission_enabled:
+			sm.shader = GlowFlicker
+			sm.set_shader_parameter("col", teal)
+			sm.set_shader_parameter("energy", m.emission_energy_multiplier * 0.4)
+		else:
+			continue
+		sm.next_pass = m.next_pass   # keep the ink outline
+		n.material_override = sm
+	var pipe := Color(0.42, 0.4, 0.36)
+	for s in [-1.0, 1.0]:
+		cyl(Vector3(23.42, 1.45, s * 1.98), 0.05, 2.9, pipe, true)          # conduit up the outer jamb
+		for y in [0.5, 1.4, 2.3]:
+			box(Vector3(23.47, y, s * 1.98), Vector3(0.06, 0.05, 0.14), RUST, true)   # brackets
+		for k in 2:   # cable pair along the ceiling into the lintel, ends in a junction box
+			var cb := cyl(Vector3(21.6, 2.93 - k * 0.07, s * (0.75 + k * 0.08)), 0.022, 3.5, Color(0.08, 0.08, 0.09), false)
+			cb.rotation.z = PI / 2
+		box(Vector3(23.38, 2.88, s * 0.8), Vector3(0.08, 0.16, 0.2), Color(0.45, 0.47, 0.5), true)
+	var sag := cyl(Vector3(23.3, 2.4, -1.45), 0.02, 0.9, Color(0.08, 0.08, 0.09), false)   # one loose cable hanging off the lintel
+	sag.rotation.x = 0.35
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 23
+	for k in 14:   # rubble poking out of the flood, thickest at the gate
+		var x := rng.randf_range(21.4, 23.25)
+		var sz := rng.randf_range(0.04, 0.09) * (0.6 + (x - 21.4) * 0.35)
+		var r := box(Vector3(x, 0.27, rng.randf_range(-1.3, 1.3)), Vector3(sz, sz, sz * 1.3), Color(0.3, 0.29, 0.27) if k % 3 else Color(0.22, 0.21, 0.2), true)
+		r.rotation = Vector3(rng.randf(), rng.randf(), rng.randf())
+	for k in 6:   # stone dust floating on the water
+		var d := box(Vector3(rng.randf_range(21.8, 23.2), 0.315, rng.randf_range(-1.0, 1.0)), Vector3(rng.randf_range(0.3, 0.7), 0.004, rng.randf_range(0.2, 0.5)), Color(0.3, 0.29, 0.27, 0.3))
+		d.rotation.y = rng.randf() * PI
+
+## A half-ruined stone alien head on the floor: tall cranium of cubes with chunks missing.
+func _alien_head(o: Vector3, s: float, stone: Color, dark: Color, teal: Color) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7 if s > 0 else 11   # fixed ruin pattern, same every run
+	box(o + Vector3(0, 0.1, 0), Vector3(0.3, 0.2, 0.22), dark, true)   # plinth
+	for row in 4:
+		var w := 0.14 + row * 0.05   # cranium widens upwards
+		for c in 3:
+			if row >= 2 and rng.randf() < 0.3:
+				continue   # broken chunk
+			box(o + Vector3(0, 0.28 + row * 0.11, (c - 1) * w / 3.0), Vector3(0.18, 0.11, w / 3.0), stone if (row + c) % 2 else dark, true)
+	for e in [-1.0, 1.0]:
+		var ey := box(o + Vector3(-0.1, 0.4, e * 0.05), Vector3(0.02, 0.05, 0.08), Color(0.05, 0.05, 0.08), false)
+		ey.rotation.x = e * 0.5
+	if s > 0:
+		box(o + Vector3(-0.1, 0.41, 0.05), Vector3(0.01, 0.02, 0.03), teal, false, 1.5)   # one eye still faintly lit
+	for k in 5:   # rubble
+		var r := box(o + Vector3(rng.randf_range(-0.35, -0.05), 0.04, rng.randf_range(-0.25, 0.25)), Vector3.ONE * rng.randf_range(0.05, 0.1), stone, true)
+		r.rotation = Vector3(rng.randf(), rng.randf(), rng.randf())
+
+## Each dial's 5 glyphs for this round (agent_view.rounds[r].dials).
+func dial_glyphs(ids: Array) -> void:
+	for i in dials.size():
+		var sps: Array = dials[i].get_children().filter(func(n): return n is Sprite3D)
+		for k in sps.size():
+			var tex: Texture2D = load("res://art/symbols/%s.svg" % [ids[i][k]])
+			sps[k].texture = tex
+			sps[k].pixel_size = 0.11 / tex.get_width()
+
+## New round: whirl every dial two turns.
+func spin_dials() -> void:
+	for i in dial_ang.size():
+		dial_ang[i] += TAU * 2.0
+
+## What a ray hits on the ring lock: dial 0-3, 4 = the lever, -1 = nothing (nearest hit wins).
+func ring_lock_pick(from: Vector3, dir: Vector3) -> int:
+	var to := from + dir.normalized() * 6.0
+	var spots: Array = dials.map(func(d): return [d.global_position, 0.24])
+	spots.append([lever.to_global(Vector3(-0.15, 0.12, 0)), 0.16])
+	var best := -1
+	var best_d := INF
+	for i in spots.size():
+		var hit := Geometry3D.segment_intersects_sphere(from, to, spots[i][0], spots[i][1])
+		if hit.size() > 0 and from.distance_to(hit[0]) < best_d:
+			best_d = from.distance_to(hit[0])
+			best = i
+	return best
+
+## Per frame: ease dials to their wedge, light the syncs, ease the lever back.
+func animate_dials(pos: Array, syncs: int, open: bool, k: float) -> void:
+	for i in dials.size():
+		dial_ang[i] = lerp(dial_ang[i], -pos[i] * TAU / 5.0, k)
+		dials[i].rotation.x = dial_ang[i]
+		sync_lights[i].material_override.albedo_color = Color(1, 0.95, 0.5) if open or i < syncs else Color(0.36, 0.36, 0.36)
+	lever_kick = lerp(lever_kick, 0.0, k * 0.5)
+	lever.rotation.z = -lever_kick * 0.9
 
 ## Pouring water: columns wobble, chunks fall and loop, foam rings pulse on the surface.
 func animate_pour(t: float, on: bool, level: float) -> void:
@@ -569,6 +725,10 @@ func _recolour(n: Node, part: String, col: Color) -> void:
 			if m is StandardMaterial3D:
 				(m as StandardMaterial3D).albedo_color = col
 
+## The van's remote valve motor turned vent i's valve wheel by rad (it spins by itself on the agent's side).
+func turn_valve(i: int, rad: float) -> void:
+	vents[i].rotate_y(-rad)
+
 ## The burst vent: water pours out of it (pour column 0 moves under that vent).
 func set_burst_vent(index: int) -> void:
 	var p: Vector3 = vent_info[index]["pos"]
@@ -577,6 +737,18 @@ func set_burst_vent(index: int) -> void:
 		drops[j].position = Vector3(p.x, drops[j].position.y, p.z)
 	splashes[0].position = Vector3(p.x, splashes[0].position.y, p.z)
 	for j in 2:
+		ripples[j].position = Vector3(p.x, ripples[j].position.y, p.z)
+
+## The van shut the wrong valve: that pipe bursts too (pour column 1 moves under it; one extra is enough).
+func burst_extra(index: int) -> void:
+	if pours.size() < 2:
+		return
+	var p: Vector3 = vent_info[index]["pos"]
+	pours[1].position = Vector3(p.x, pours[1].position.y, p.z)
+	for j in range(4, 8):
+		drops[j].position = Vector3(p.x, drops[j].position.y, p.z)
+	splashes[1].position = Vector3(p.x, splashes[1].position.y, p.z)
+	for j in range(2, 4):
 		ripples[j].position = Vector3(p.x, ripples[j].position.y, p.z)
 
 ## A sign plate showing the DANGER / PIPELINE sign painted in the cutscene.
@@ -711,9 +883,8 @@ func stencil_serials(serials: Array) -> void:
 			l.outline_size = 8
 			l.outline_modulate = Color(0.05, 0.08, 0.12)
 
-## Steam pours from all nine vents, so the agent can't see which one is the burst main's.
-## The water itself now falls from the split main (pour 0 moved off the vents).
-func vent_steam() -> void:
+## Thin steam on all nine vents (atmosphere only); the water visibly pours out of the leaking one.
+func vent_steam(leak: int) -> void:
 	# soft round puffs (radial-gradient texture), two per vent, instead of flat slabs
 	var g := Gradient.new()
 	g.set_color(0, Color(1, 1, 1, 1))
@@ -736,25 +907,19 @@ func vent_steam() -> void:
 			sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			sm.albedo_texture = tex
-			sm.albedo_color = Color(0.82, 0.88, 0.9, 0.55)
+			sm.albedo_color = Color(0.82, 0.88, 0.9, 0.35)
 			sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 			q.material_override = sm
 			q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			q.position = vent_info[i]["pos"] + (Vector3(0, -0.6, 0) if k == 0 else Vector3(0.15, -1.05, 0.1))
 			add_child(q)
 			steam.append(q)
-	var p := Vector3(4.4, 0, 0.2)       # straight down from the split in the main
-	pours[0].position = Vector3(p.x, pours[0].position.y, p.z)
-	for j in 4:
-		drops[j].position = Vector3(p.x, drops[j].position.y, p.z)
-	splashes[0].position = Vector3(p.x, splashes[0].position.y, p.z)
-	for j in 2:
-		ripples[j].position = Vector3(p.x, ripples[j].position.y, p.z)
+	set_burst_vent(leak)
 
 func animate_steam(t: float, thin: bool) -> void:
 	for i in steam.size():
 		var q: MeshInstance3D = steam[i]
-		q.material_override.albedo_color.a = (0.22 if thin else 0.7) + sin(t * 2.0 + i * 1.3) * 0.08
+		q.material_override.albedo_color.a = (0.22 if thin else 0.35) + sin(t * 2.0 + i * 1.3) * 0.08
 		q.scale = Vector3.ONE * (1.0 + sin(t * 1.4 + i) * 0.08)
 
 ## Floor sign by the lift: one digit of the lift code (the van can't see it).
@@ -764,14 +929,38 @@ func floor_sign(n: int) -> void:
 	label("SUBLEVEL", Vector3(0, 0.12, 0.02), 0.0, Color(0.9, 0.9, 0.85), 30, plate)
 	label(str(n), Vector3(0, -0.1, 0.02), 0.0, Color(1, 0.85, 0.2), 64, plate)
 
-## Lift breaker panel on the corridor wall: 12 breakers, each tagged L / P / F, lamp lit = ON.
-func breaker_panel(breakers: Array) -> void:
+## Lift breaker panel on the corridor wall: 8 numbered breakers, lamp lit = ON. No bus tags: only the van has
+## the wiring. set_lamps() relights them after every flip.
+var lamp_meshes: Array = []
+func breaker_panel(lamps: Array) -> void:
 	var pan := box(Vector3(11.4, 1.45, -1.97), Vector3(1.3, 0.8, 0.06), Color(0.5, 0.52, 0.5), true)
 	label("BREAKERS", Vector3(0, 0.33, 0.04), 0.0, Color.BLACK, 24, pan)
-	for i in breakers.size():
-		var b: Dictionary = breakers[i]
+	for i in lamps.size():
 		@warning_ignore("integer_division")
-		var lp := Vector3(-0.5 + (i % 6) * 0.2, 0.12 - (i / 6) * 0.3, 0.04)
-		box(lp, Vector3(0.07, 0.1, 0.03), Color(0.15, 0.15, 0.16), false, 0.0, pan)
-		box(lp + Vector3(0, 0.08, 0.01), Vector3(0.04, 0.03, 0.02), Color(0.3, 1, 0.4) if b["on"] else Color(0.12, 0.14, 0.12), false, 2.0 if b["on"] else 0.0, pan)
-		label("%d%s" % [b["num"], b["tag"]], lp + Vector3(0, -0.1, 0.01), 0.0, Color.BLACK, 18, pan)
+		var lp := Vector3(-0.45 + (i % 4) * 0.3, 0.12 - (i / 4) * 0.3, 0.04)
+		box(lp, Vector3(0.09, 0.12, 0.03), Color(0.15, 0.15, 0.16), false, 0.0, pan)
+		lamp_meshes.append(box(lp + Vector3(0, 0.1, 0.01), Vector3(0.05, 0.035, 0.02), Color.WHITE, false, 0.0, pan))
+		label(str(i + 1), lp + Vector3(0, -0.11, 0.01), 0.0, Color.BLACK, 20, pan)
+	set_lamps(lamps)
+	# TEST breaker (key 0): first-run practice, wired to nothing
+	var tp := box(Vector3(12.25, 1.45, -1.97), Vector3(0.3, 0.5, 0.06), Color(0.85, 0.7, 0.2), true)
+	label("TEST", Vector3(0, 0.17, 0.04), 0.0, Color.BLACK, 20, tp)
+	box(Vector3(0, -0.02, 0.04), Vector3(0.09, 0.12, 0.03), Color(0.15, 0.15, 0.16), false, 0.0, tp)
+	test_lamp_mesh = box(Vector3(0, 0.08, 0.05), Vector3(0.05, 0.035, 0.02), Color.WHITE, false, 0.0, tp)
+	label("0", Vector3(0, -0.14, 0.05), 0.0, Color.BLACK, 20, tp)
+	test_lamp(false)
+
+var test_lamp_mesh: MeshInstance3D
+func test_lamp(on: bool) -> void:
+	var m: StandardMaterial3D = test_lamp_mesh.material_override
+	m.albedo_color = Color(1, 0.75, 0.2) if on else Color(0.12, 0.14, 0.12)
+	m.emission_enabled = on
+	m.emission = Color(1, 0.75, 0.2)
+
+func set_lamps(lamps: Array) -> void:
+	for i in lamp_meshes.size():
+		var m: StandardMaterial3D = lamp_meshes[i].material_override
+		m.albedo_color = Color(0.3, 1, 0.4) if lamps[i] else Color(0.12, 0.14, 0.12)
+		m.emission_enabled = lamps[i]
+		m.emission = Color(0.3, 1, 0.4)
+		m.emission_energy_multiplier = 2.0
