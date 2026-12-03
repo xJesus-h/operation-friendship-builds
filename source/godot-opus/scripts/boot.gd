@@ -102,6 +102,8 @@ func _ready() -> void:
 		_corridorshots.call_deferred()
 	if "--cutshots" in args:
 		_cutshots.call_deferred()
+	if "--minishots" in args:
+		_minishots.call_deferred()
 	if "--v5shots" in args:
 		_v5shots.call_deferred()
 	if "--artshots" in args:
@@ -124,7 +126,7 @@ func _spawn() -> void:
 		_add_cctv(game, link.send_cam, link.online)   # live CCTV from the agent's world to the van
 	# Mission 1 opens on the intro video (skippable). Tests and dev shot tools start without it.
 	var args := OS.get_cmdline_user_args()
-	if not testing and not ("--shots" in args or "--handshots" in args or "--routeshots" in args or "--artshots" in args or "--v5shots" in args or "--cutshots" in args or "--corridorshots" in args):
+	if not testing and not ("--shots" in args or "--handshots" in args or "--routeshots" in args or "--artshots" in args or "--v5shots" in args or "--cutshots" in args or "--corridorshots" in args or "--minishots" in args):
 		game.start_cutscene()
 
 func restart() -> void:
@@ -312,6 +314,52 @@ func _corridorshots() -> void:
 	game.player.position = Vector3(16.2, 0, -0.8)
 	game.player.rotation.y = PI + 0.25
 	await _snap("corridor_2_elevator")
+	get_tree().quit()
+
+## Dev tool: `-- --minishots` — valve manifold + breaker wiring, agent view and the van screen (co-op, first run).
+func _minishots() -> void:
+	game.test_mode = true
+	game.coop = true
+	game.skip_intro()
+	game._do("pipe")
+	game.tick(0.1)
+	game.set_process(false)
+	var v := VanGame.new()
+	v.setup(game.door.partner_view, game.snapshot(), game.van_request, game)
+	var layer := CanvasLayer.new()
+	layer.layer = 100     # over the agent HUD
+	add_child(layer)
+	var ui := VanUI.new()
+	layer.add_child(ui)
+	ui.setup(v, self, false)
+	await _snap("mini_van_vents_practice")
+	game.van_request("select", Game.TEST_VALVE)
+	game.van_request("crank", Game.CRANK_RAD)
+	var leak: int = game.vent_correct
+	game.van_request("select", game.door.leak_serial())
+	game.van_request("main", Game.DoorData.main_of(leak - 1))
+	game.van_request("crank", Game.CRANK_RAD * 0.4)
+	game.tick(0.1)
+	ui.show_screen("VENTS")
+	await _snap("mini_van_vents_crank")
+	layer.visible = false
+	var vp: Vector3 = game.world.vent_info[leak - 1]["pos"]
+	game.player.position = Vector3(vp.x - 2.6, 0, vp.z + 0.4)
+	game.hands.visible = false
+	game.tick(0.1)
+	game.cam.look_at(vp + Vector3(0, -0.5, 0))
+	await _snap("mini_agent_vents")
+	game.van_request("crank", Game.CRANK_RAD)     # valve shut -> lift beat, TEST breaker practice
+	game.player.position = World.POS_BREAKERS + Vector3(0.3, 0, 0.6)
+	game.tick(0.1)
+	game.cam.look_at(Vector3(11.75, 1.45, -1.97))
+	await _snap("mini_agent_breakers")
+	game.flip_breaker(0)
+	game.flip_breaker(2)
+	game.tick(0.1)
+	layer.visible = true
+	ui.show_screen("HACK")
+	await _snap("mini_van_hack")
 	get_tree().quit()
 
 func _snap(shot_name: String) -> void:

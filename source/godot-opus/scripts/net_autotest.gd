@@ -127,11 +127,10 @@ func run(_boot: Node) -> void:
 
 	print("--- 3. requests: the host validates")
 	var n0: int = hl.requests
-	v.crank(true)
+	v.crank(1.0)
 	v.hold(true)
 	ok(await until(func(): return hl.requests == n0 + 2), "van requests reach the host")
-	ok(not g.crank_hold and g.lift_p == 0.0, "crank/brake requests outside their beats change nothing")
-	v.crank(false)
+	ok(g.crank == 0.0 and g.lift_p == 0.0, "crank/brake requests outside their beats change nothing")
 	v.hold(false)
 	v.ping()
 	ok(await until(func(): return v.snap.get("van_pings", 0) == Game.PING_MAX - 1), "van PING: host accepts it, van sees pings left = %d" % (Game.PING_MAX - 1))
@@ -153,30 +152,38 @@ func run(_boot: Node) -> void:
 	var bi: int = g.door.agent_view["vents"]["serials"].find(v.view["vents"]["bleed"][o])
 	var bp: Vector3 = g.world.vent_info[bi]["pos"]
 	var w1: int = m * 3 + 1 if m * 3 + 1 != leak else m * 3 + 2
+	# first run: practice valve before the clock (both players are human)
+	var tp: float = g.time_left
+	v.select(g.door.serial_of(w1))
+	v.select(Game.TEST_VALVE)
+	await adv(1.0)
+	ok(g.drill == "valve" and g.sel == Game.TEST_VALVE and absf(g.time_left - tp) < 0.01 and await until(func(): return v.snap.get("drill", "") == "valve"),
+		"practice valve: real valves refused, TEST selected, clock stopped")
+	v.crank(Game.CRANK_RAD + 0.1)
+	ok(await until(func(): return g.drill == "" and g.sel == ""), "van turns the TEST wheel 4 times: practice done, clock runs")
 	v.select(g.door.serial_of(w1))
 	v.main(m)
 	ok(await until(func(): return not g.main_open[m] and g.sel == g.door.serial_of(w1)) and await until(func(): return v.snap.get("mains", [])[m] == false),
 		"van selects a valve and shuts its main over ENet; van sees it")
 	g.player.position = Vector3(bp.x, 0, bp.z)
 	g.in_e = true                                   # agent bleeds the overflow main the van named
-	v.crank(true)
+	v.crank(Game.CRANK_RAD)
 	var t0: float = g.time_left
 	await adv(10.1)
 	ok(g.vent_bursts == 1 and await until(func(): return v.snap.get("vent_bursts", 0) == 1), "wrong valve cranked shut: pipe floods, van sees it")
 	ok(g.bleeding == o and v.snap.get("bleeding", -1) == o and g.pressure[o] < 0.5, "agent's bleed keeps the overflow main out of the red; van sees it")
-	v.crank(false)
 	v.select(g.door.leak_serial())
 	await until(func(): return g.sel == g.door.leak_serial())
-	v.crank(true)
-	await adv(10.1)
+	v.crank(Game.CRANK_RAD)
+	await adv(0.5)
 	ok(g.vent_shut and await until(func(): return v.st() == "ELEVATOR" and v.snap.get("vent_shut", false)), "van cranks the pouring pipe's valve -> lift beat on both screens")
-	v.crank(false)
 	g.in_e = false
 	# ELEVATOR: agent flips breakers (sees lamps), van has the wiring and sees only meters
 	g.player.position = World.POS_BREAKERS
 	await adv(0.1)
 	ok(await until(func(): return v.snap.get("meters", {}).has("L")) and not v.snap.has("lamps"), "van sees bus meters, never the lamps")
 	Game.practiced["trip"] = true
+	ok(g.drill == "breaker" and g.flip_breaker(0) and g.drill == "", "agent flips the TEST breaker: practice done")
 	var free: int = v.view["lift"]["jumpers"][0][1]
 	var all_on: Array = []
 	for i in 8:

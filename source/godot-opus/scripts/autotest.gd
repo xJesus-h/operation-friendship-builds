@@ -119,10 +119,9 @@ func run(boot: Node) -> void:
 	var t: float = g.time_left
 	ok(not g.van_request("select", "ZZ-Z") and near(g.time_left, t - 3.0), "unknown valve: -3 s")
 	# valve is seized while its main is live
-	ok(g.van_request("select", g.door.leak_serial()) and g.van_request("crank", true), "van selects the valve and cranks")
+	ok(g.drill == "" and g.van_request("select", g.door.leak_serial()) and not g.van_request("crank", PI), "solo: no valve practice (bot is the van); van selects the valve and drags the wheel")
 	adv(1.0)
 	ok(g.crank == 0.0 and "WON'T BUDGE" in g.caption, "seized: crank does nothing while its main is live")
-	g.van_request("crank", false)
 	ok(g.van_request("main", vm) and not g.main_open[vm] and g.snapshot()["steps"][1][1], "van shuts the main (step 2 ticks)")
 	# shut main backs pressure into the next one; the first burst is a free practice
 	t = g.time_left
@@ -142,9 +141,8 @@ func run(boot: Node) -> void:
 	t = g.time_left
 	var lvl: float = g.water_level
 	g.van_request("select", g.door.serial_of(w1))
-	g.van_request("crank", true)
+	g.van_request("crank", Game.CRANK_RAD)
 	adv(10.05)
-	g.van_request("crank", false)
 	var wp: Vector3 = g.world.vent_info[w1 - 1]["pos"]
 	ok(g.vent_bursts == 1 and absf(g.time_left - (t - 10.05 - 5.0)) < 0.06 and g.water_level > lvl + Game.WATER_SURGE * 0.9
 		and Vector2(g.world.pours[1].position.x - wp.x, g.world.pours[1].position.z - wp.z).length() < 0.3,
@@ -182,6 +180,13 @@ func run(boot: Node) -> void:
 	ok(not g.flip_breaker(1), "can't flip breakers away from the panel")
 	ok(not g.van_request("bogus", 1) and not g.van_request("digit", 4), "host ignores invalid requests")
 	g.player.position = World.POS_BREAKERS
+	t = g.time_left
+	adv(1.0)
+	ok(g.drill == "breaker" and near(g.time_left, t) and g.hud.prompt_lbl.text.begins_with("0 — flip the TEST breaker")
+		and g.hud.steps_lbl.text.begins_with("✓ PRACTICE"), "first run: TEST breaker practice, clock stopped")
+	ok(not g.flip_breaker(1) and g.flips == 0, "real breakers wait for the practice")
+	key(KEY_0)
+	ok(g.drill == "" and Game.practiced.has("drill_breaker") and "CLOCK RUNNING" in g.caption, "agent flips TEST (0): practice done, clock runs")
 	adv(0.1)
 	ok(g.hud.prompt_lbl.text.begins_with("1–8 — flip a breaker"), "breaker panel prompt")
 	ok(g.hud.dialog_lbl.text.begins_with("Got your lamps"), "solo bot plans the flips from the lamps + its wiring")

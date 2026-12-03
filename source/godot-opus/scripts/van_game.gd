@@ -12,7 +12,6 @@ var send: Callable               # func(kind: String, arg)
 var host: Node = null            # solo VAN mode only: the local host game (snapshot pulled each frame)
 var solo := false                # solo VAN: CALL buttons stand in for the van's voice to the scripted agent
 var holding := false
-var cranking := false
 var sent: Array = []             # every request sent (tests / debugging)
 
 func setup(partner_view: Dictionary, first_snap: Dictionary, send_fn: Callable, local_host: Node = null) -> void:
@@ -50,18 +49,15 @@ func hold(on: bool) -> void:
 func ping() -> void:
 	request("ping")
 
-## VENTS: pick the valve the agent read out, toggle a main, hold the crank. The host judges it all.
+## VENTS: pick the valve the agent read out, toggle a main, drag the crank wheel. The host judges it all.
 func select(serial: String) -> void:
 	request("select", serial)
 
 func main(m: int) -> void:
 	request("main", m)
 
-func crank(on: bool) -> void:
-	if on == cranking:
-		return
-	cranking = on
-	request("crank", on)
+func crank(rad: float) -> void:
+	request("crank", rad)
 
 ## Solo VAN only (the scripted agent can't hear you): these clicks are your voice.
 func call_plate(id: String) -> void:
@@ -75,8 +71,12 @@ func objective() -> String:
 		"INTRO", "CUTSCENE", "PIPE":
 			return "AGENT IS PINNED — get ready: VENTS manifold"
 		"VENTS":
+			if snap.get("drill", "") == "valve":
+				return "PRACTICE (clock stopped): select the TEST valve, drag the wheel round"
 			return "VALVE MANIFOLD (VENTS) — agent reads the pouring serial; shut its main, he bleeds, you crank"
 		"ELEVATOR":
+			if snap.get("drill", "") == "breaker":
+				return "PRACTICE (clock stopped): the agent flips the TEST breaker"
 			if not snap.get("code_ok", false):
 				return "WIRING (HACK) — he calls the lamps, you plan the flips: LIFT full, PUMP empty"
 			return "HOLD THE LIFT BRAKE IN THE GREEN (HACK) while the agent crawls to the crowbar"
