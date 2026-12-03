@@ -1,6 +1,6 @@
 extends Node3D
 ## Operation Friendship — Mission 1 "Wake Up": state machine + rules.
-## INTRO -> PIPE -> VENTS -> ELEVATOR -> DOOR_WALK -> DOOR (Simon Says) -> MOSAIC
+## INTRO -> PIPE -> VENTS -> ELEVATOR -> DOOR_WALK -> DOOR (ring lock) -> MOSAIC
 ##       -> WHITEOUT ("LAST WEEK") -> COMPLETE.   Timer 0:00 anywhere in play -> FAILED.
 ## All game time goes through tick(delta) so the headless auto-test can drive it.
 ## Controls: WASD, mouse look, E / hold E, C or Ctrl (hold) crouch, Space jump
@@ -51,7 +51,6 @@ const JUMP_V := 4.2
 const GRAVITY := 12.0
 const JUMP_CLEAR := 0.35     # feet must be this high over the fallen pipe
 const STUMBLE_PENALTY := 3.0
-const LOOP_PERIOD := 16.0   # seconds for the partner's Simon Says call-out to loop
 const STALL_T := 8.0        # dawdling this long in the elevator beat = one groan lower
 # Beat 1 water: rises from the burst main until the right vent is shut.
 const WATER_START := 0.3
@@ -136,12 +135,11 @@ var groans := 0
 var bang_t := -1.0
 var bang_done := false
 var door_line_said := false
-var door_step := 0
+var door_step := 0          # syncs done on the ring lock (0..4)
+var dial_pos: Array = []    # wedge under each dial's pointer (agent side, host state)
 var wrong_plates := 0
 var door_open := false
 var door_open_t := 0.0
-var door_loops := 0
-var loop_t := 0.0
 var mosaic_placed := 0
 var mosaic_rejects := 0
 var crouching := false
@@ -186,7 +184,8 @@ func _ready() -> void:
 	vent_correct = door.burst_vent()                       # host-side only (rules, tests)
 	var av: Dictionary = door.agent_view                   # the agent's physical clues go into the room
 	world.stencil_serials(av["vents"]["serials"])
-	world.plate_glyphs(av["plates"], av["rot"])
+	dial_pos = av["rounds"][0]["start"].duplicate()
+	world.dial_glyphs(av["rounds"][0]["dials"])
 	world.vent_steam(av["vents"]["leak"])
 	world.floor_sign(av["lift"]["floor"])
 	world.breaker_panel(av["lift"]["lamps"])
@@ -195,7 +194,8 @@ func _ready() -> void:
 	add_child(hud)
 	hud.build()
 	hud.door_panel.setup(door.agent_view)   # agent side only ever gets agent_view
-	hud.door_panel.plate_pressed.connect(press_plate)
+	hud.door_panel.dial_turned.connect(turn_dial)
+	hud.door_panel.sync_pulled.connect(pull_sync)
 	hud.door_panel.mosaic_place.connect(place_mosaic)
 	hud.door_panel.mosaic_ask.connect(ask_piece)
 	if coop:
@@ -413,9 +413,8 @@ func _do(id: String) -> void:
 			objective = "GET TO THE DOOR"
 		"touch":
 			_set_state(S.DOOR)
-			loop_t = 0.0
-			objective = "PRESS THE 6 SYMBOLS IN THE ORDER THE VAN CALLS"
-			hud.door_panel.show_plates(door_step)
+			objective = "TURN THE 4 DIALS TO THE VAN'S SYMBOLS, THEN PULL THE LEVER (4 SYNCS)"
+			hud.door_panel.show_dials(door_step, dial_pos)
 			_mouse(false)
 
 func jump() -> void:
@@ -710,34 +709,57 @@ func _enter_elevator() -> void:
 		bot.hear("lamps", door.agent_view["lift"]["lamps"].duplicate())
 	_start_drill("breaker")
 
-func press_plate(idx: int) -> void:
+## Agent turns dial i one wedge (dir +1 / -1). Nothing is judged until the lever.
+func turn_dial(i: int, dir: int) -> void:
+	if state != S.DOOR or door_open or i < 0 or i >= DoorData.DIALS:
+		return
+	dial_pos[i] = posmod(dial_pos[i] + dir, DoorData.WEDGES)
+	if not test_mode:
+		Audio.play("plate_press", -6.0)
+	hud.door_panel.set_dials(dial_pos)
+
+## Test/shot helper: turn every dial onto this round's targets.
+func solve_dials() -> void:
+	var want: Array = door.solution(door_step)
+	for i in want.size():
+		while dial_pos[i] != want[i]:
+			turn_dial(i, 1)
+
+## Agent pulls the lever: the host checks all 4 dials against this round's targets.
+func pull_sync() -> void:
 	if state != S.DOOR or door_open:
 		return
 	hands.pulse()
-	if not test_mode:
-		Audio.play("plate_press")
-	if door.check_plate(door_step, idx):
+	world.lever_kick = 1.0
+	if door.check_sync(door_step, dial_pos):
 		door_step += 1
-		hud.door_panel.flash_plate(idx, true)
-		if door_step >= 6:
+		if not test_mode:
+			Audio.play("clunk")
+		if door_step >= DoorData.SYNCS:
 			door_open = true
 			door_open_t = 0.0
 			time_left += STAGE_BONUS
 			hud.door_panel.glow_all()
-			set_caption("[THE DOOR GRINDS OPEN — WHITE LIGHT]", 4.0)
+			set_caption("[ALL FOUR RINGS LOCK — THE DOOR GRINDS OPEN]", 4.0)
 			say(Bot.DOOR_OPEN, 2.0)
-		else:
-			hud.door_panel.show_plates(door_step)
-			say(bot.door_call(door_step))   # straight on to the NEXT symbol
+			return
+		# next round: the symbols reshuffle across the dials and the dials spin
+		var rd: Dictionary = door.agent_view["rounds"][door_step]
+		dial_pos = rd["start"].duplicate()
+		world.dial_glyphs(rd["dials"])
+		world.spin_dials()
+		hud.door_panel.new_round(rd, door_step, dial_pos)
+		set_caption("[SYNC %d/%d — THE RINGS SPIN AND RESHUFFLE]" % [door_step, DoorData.SYNCS], 3.0)
+		log_van("DOOR: sync %d/%d. New symbols." % [door_step, DoorData.SYNCS])
+		say(bot.door_call(door_step))
 	else:
-		# V6: wrong plate = the sequence RESTARTS from symbol 1, -10 s
 		wrong_plates += 1
 		time_left -= DOOR_PENALTY
-		door_step = 0
-		hud.door_panel.flash_plate(idx, false)
-		hud.door_panel.show_plates(door_step)
-		set_caption("[THE PLATES BUZZ AND GO DARK — SEQUENCE RESET]  −0:10")
-		log_van("DOOR: wrong plate — sequence reset. (-0:10)")
+		if not test_mode:
+			Audio.play("buzz_wrong", -4.0)
+		hud.door_panel.flash_wrong()
+		set_caption("[THE RINGS GRIND AND STICK — %d DIAL(S) OFF]  −0:10" % door.wrong_dials(door_step, dial_pos), 3.0)
+		log_van("DOOR: lever pulled with a dial off. (-0:10)")
 		say(Bot.DOOR_WRONG, 3.0)
 
 ## Agent picks up a piece and reads its glyph out; the partner names the picture part
@@ -746,7 +768,7 @@ func ask_piece(piece: int) -> void:
 	if state != S.MOSAIC:
 		return
 	var glyph: String = door.agent_view["tray"][piece]
-	set_caption("YOU: \"I've got a %s.\"" % DoorData.GLYPHS[glyph], 4.0)
+	set_caption("YOU: \"I've got a %s.\"" % DoorData.SYMBOLS[glyph]["name"], 4.0)
 	say(bot.describe_glyph(glyph), 6.0)
 
 ## Agent puts the piece in a slot. The host rule decides; the partner reacts.
@@ -902,14 +924,8 @@ func _tick_play(d: float) -> void:
 					objective = "REBUILD THE MOSAIC — DESCRIBE EACH PIECE, PUT IT IN THE HOLE THE VAN NAMES"
 					hud.door_panel.show_mosaic()
 					say(Bot.MOSAIC)
-			else:
-				loop_t += d
-				if loop_t >= LOOP_PERIOD:
-					loop_t -= LOOP_PERIOD
-					door_loops += 1
-					set_caption("[THE SEQUENCE LOOPS]", 2.0)
-				if dialog_hold <= 0.0:
-					say(bot.door_call(door_step))
+			elif dialog_hold <= 0.0:
+				say(bot.door_call(door_step))
 
 ## Beat 1 risk: the burst main keeps filling the room until the right vent is shut.
 ## Water over your mouth drains your breath; out of breath = drowned.
@@ -970,8 +986,7 @@ func _tick_visuals(d: float) -> void:
 	world.living_door.position.y = lerp(world.living_door.position.y, 4.3 if door_open else 1.4, k * 0.4)
 	world.white_light.light_energy = lerp(world.white_light.light_energy, 8.0 if door_open else 0.0, k)
 	world.door_light.light_energy = 2.0 + sin(vis_t * 2.0) * 0.5   # it hums
-	for i in world.plates.size():
-		world.plates[i].material_override.albedo_color = Color(1, 0.95, 0.5) if door_open else Color(0.55, 0.6, 0.66)
+	world.animate_dials(dial_pos, door_step, door_open, k)
 	# hands
 	hands.moving = pipe_lifted and not _overlay() and in_move != Vector2.ZERO and state < S.WHITEOUT
 	hands.effort = 0.0

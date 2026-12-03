@@ -100,6 +100,8 @@ func _ready() -> void:
 		_routeshots.call_deferred()
 	if "--corridorshots" in args:
 		_corridorshots.call_deferred()
+	if "--doorshots" in args:
+		_doorshots.call_deferred()
 	if "--cutshots" in args:
 		_cutshots.call_deferred()
 	if "--minishots" in args:
@@ -126,7 +128,7 @@ func _spawn() -> void:
 		_add_cctv(game, link.send_cam, link.online)   # live CCTV from the agent's world to the van
 	# Mission 1 opens on the intro video (skippable). Tests and dev shot tools start without it.
 	var args := OS.get_cmdline_user_args()
-	if not testing and not ("--shots" in args or "--handshots" in args or "--routeshots" in args or "--artshots" in args or "--v5shots" in args or "--cutshots" in args or "--corridorshots" in args or "--minishots" in args):
+	if not testing and not ("--shots" in args or "--handshots" in args or "--routeshots" in args or "--artshots" in args or "--v5shots" in args or "--cutshots" in args or "--corridorshots" in args or "--minishots" in args or "--doorshots" in args):
 		game.start_cutscene()
 
 func restart() -> void:
@@ -162,11 +164,14 @@ func _shots() -> void:
 	game.player.position = Vector3(22, 0, 0)
 	game._do("touch")
 	game.tick(0.1)
-	game.press_plate(game.door.agent_view["plates"].find(game.door.partner_view["sequence"][0]))
-	game.tick(0.1)
+	game.solve_dials()
+	game.pull_sync()
+	for i in 20:
+		game.tick(0.05)
 	await _snap("3_door")
-	for id in game.door.partner_view["sequence"].slice(1):
-		game.press_plate(game.door.agent_view["plates"].find(id))
+	for r in 3:
+		game.solve_dials()
+		game.pull_sync()
 	for i in 40:
 		game.tick(0.05)
 	var key: Dictionary = game.door.partner_view["piece_key"]
@@ -361,6 +366,43 @@ func _minishots() -> void:
 	layer.visible = true
 	ui.show_screen("HACK")
 	await _snap("mini_van_hack")
+	get_tree().quit()
+
+## Dev tool: `-- --doorshots` — the ring-lock gate, one sync, the agent's dial panel and 5 mosaic pictures.
+func _doorshots() -> void:
+	game.test_mode = true
+	game.skip_intro()
+	game._do("pipe")
+	game.van_request("select", Game.TEST_VALVE)   # first-run practice valve, then the real one
+	game.van_request("crank", Game.CRANK_RAD)
+	game.van_request("select", game.door.leak_serial())
+	game.van_request("main", Game.DoorData.main_of(game.vent_correct - 1))
+	game.van_request("crank", Game.CRANK_RAD)
+	for i in 30:
+		game.tick(0.05)
+	game.set_process(false)
+	game.hands.visible = false
+	game.player.position = Vector3(22.0, 0, 0.0)
+	game.player.rotation.y = -PI / 2
+	game.cam.rotation.x = 0.0
+	await _snap("door_wall")
+	game.player.position = Vector3(19.5, 0, 0.0)
+	await _snap("door_gate")
+	game.player.position = Vector3(22.0, 0, 0.0)
+	game.state = game.S.DOOR
+	game.solve_dials()
+	game.pull_sync()   # one sync lit, dials reshuffled
+	game.world.animate_dials(game.dial_pos, game.door_step, false, 1.0)
+	await _snap("door_sync1")
+	game.hud.door_panel.show_dials(game.door_step, game.dial_pos)
+	game.hud.door_panel.visible = true
+	await _snap("door_panel")
+	for pic in [0, 2, 4, 5, 7]:
+		for b in game.hud.door_panel.slot_btns:
+			b.get_child(0).picture = pic
+			b.get_child(0).queue_redraw()
+		game.hud.door_panel.show_mosaic()
+		await _snap("mosaic_%d" % pic)
 	get_tree().quit()
 
 func _snap(shot_name: String) -> void:

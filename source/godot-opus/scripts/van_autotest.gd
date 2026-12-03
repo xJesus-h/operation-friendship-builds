@@ -146,37 +146,35 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	adv(0.1)
 	ok(h.jammed and v.st() == "DOOR_WALK" and held_t >= 15.0, "van keeps the lift held; the agent crawls, gets the crowbar and jams it (%.0f s held)" % held_t)
 
-	# ---- DOOR: the van calls the order; the agent's plates are twisted
+	# ---- DOOR: the van calls each dial's target; the scripted agent pulls the lever after 4 calls
 	adv(4.0)
-	ok(h.state == S.DOOR and v.st() == "DOOR" and ui.door_syms.size() == 6 and ui.plate_calls.size() == 16, "agent at the door; van sees the 6-symbol order + 16 call buttons")
-	var seq: Array = v.view["sequence"]
-	ui.plate_calls[seq[0]].pressed.emit()
-	adv(1.5)
-	ui.plate_calls[seq[1]].pressed.emit()
-	adv(1.5)
-	ok(v.snap["door_step"] == 2, "two right calls -> step 3")
-	var wrong: String = DoorData.SYMBOLS[seq[2]]["decoy"]
-	if wrong in seq.slice(2, 3):
-		wrong = seq[0]
+	ok(h.state == S.DOOR and v.st() == "DOOR" and ui.door_syms.size() == 4 and ui.plate_calls.size() == 40, "agent at the door; van sees 4 dial targets + 40 call buttons (whole pool)")
+	var tg: Array = v.view["targets"][0]
+	var d0: Array = h.door.agent_view["rounds"][0]["dials"][0]
+	var miss: String = d0.filter(func(id): return id != tg[0])[0]   # a lookalike-style misread on dial 1
 	t0 = v.time_left()
-	ui.plate_calls[wrong].pressed.emit()
-	adv(1.5)
-	ok(v.snap["door_step"] == 0 and near(v.time_left(), t0 - 1.5 - 10.0), "calling the lookalike: agent presses it, sequence restarts, -0:10")
-	for id in seq:
+	for id in [miss, tg[1], tg[2], tg[3]]:
 		ui.plate_calls[id].pressed.emit()
 		adv(1.5)
-	ok(v.snap["door_open"], "6 right calls in order: door opens")
+	ok(v.snap["door_step"] == 0 and near(v.time_left(), t0 - 6.0 - 10.0), "one dial on the wrong symbol: lever buzzes, same round, -0:10")
+	for r in 4:
+		tg = v.view["targets"][r]
+		ok(ui.door_syms[0].sym_id == tg[0], "van door cam shows round %d's targets" % (r + 1))
+		for id in tg:
+			ui.plate_calls[id].pressed.emit()
+			adv(1.5)
+	ok(v.snap["door_open"], "4 syncs called right: door opens")
 
 	# ---- MOSAIC: agent describes a glyph, van names the hole
 	adv(2.0)
-	ok(v.st() == "MOSAIC" and ui.cell_btns.size() == 6 and ui.cells.size() == 12, "mosaic: van sees the finished picture + 6 keyed holes")
+	ok(v.st() == "MOSAIC" and ui.cell_btns.size() == 10 and ui.cells.size() == 12, "mosaic: van sees the finished picture + 10 keyed holes")
 	var key: Dictionary = v.view["piece_key"]
 	var by_name := {}
-	for gl in DoorData.GLYPHS:
-		by_name[DoorData.GLYPHS[gl]] = gl
+	for id in key:
+		by_name[DoorData.SYMBOLS[id]["name"]] = id
 	var first := true
 	var n := 0
-	while v.st() == "MOSAIC" and n < 12:
+	while v.st() == "MOSAIC" and n < 20:
 		n += 1
 		var last := ""
 		for line in h.radio:
@@ -193,7 +191,7 @@ func _one_run(boot: Node, seed_value: int) -> void:
 			ok(near(v.time_left(), t0 - 1.5 - 5.0) and v.snap["rejects"] == 1, "wrong hole: piece spat out, -0:05")
 		ui.cell_btns[slot].pressed.emit()
 		adv(1.5)
-	ok(v.snap["mosaic"].size() == 6 and v.st() in ["WHITEOUT", "COMPLETE"], "6 pieces placed by the van's calls -> white out")
+	ok(v.snap["mosaic"].size() == 10 and v.st() in ["WHITEOUT", "COMPLETE"], "10 pieces placed by the van's calls -> white out")
 	adv(6.0)
 	ok(v.st() == "COMPLETE" and ui.end_lbl.visible and ui.end_lbl.text == "LAST WEEK", "COMPLETE: LAST WEEK on the van screen")
 

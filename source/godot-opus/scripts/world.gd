@@ -35,7 +35,11 @@ var crowbar: MeshInstance3D
 var panel: MeshInstance3D
 var jammed_bar: MeshInstance3D
 var living_door: Node3D
-var plates: Array = []
+var dials: Array = []       # 4 ring-lock dial pivots (spin about X), 5 glyph sprites each
+var dial_ang: Array = [0.0, 0.0, 0.0, 0.0]
+var sync_lights: Array = []
+var lever: Node3D
+var lever_kick := 0.0       # set to 1 on a pull; eases back
 var door_light: OmniLight3D
 var white_light: OmniLight3D
 var hatch: MeshInstance3D
@@ -438,27 +442,109 @@ func build() -> void:
 		box(Vector3(-0.055, 0.9, s * 0.61), Vector3(0.02, 0.04, 0.82), teal, false, 2.5, living_door)
 		box(Vector3(-0.055, -0.09, s * 1.02), Vector3(0.02, 2.02, 0.04), teal, false, 2.5, living_door)
 	box(Vector3(-0.055, -1.08, 0), Vector3(0.02, 0.04, 2.08), teal, false, 2.5, living_door)   # groove under the plates
-	box(Vector3(-0.051, -0.18, 0), Vector3(0.002, 1.7, 1.94), dark, false, 0.0, living_door)   # recessed panel behind the plate grid
-	for i in 16:   # flush inlays, all on one plane; no outline pass (its hull would stick out)
-		@warning_ignore("integer_division")
-		var pp := Vector3(-0.053, 0.45 - (i / 4) * 0.42, -0.75 + (i % 4) * 0.5)
-		plates.append(box(pp, Vector3(0.004, 0.36, 0.36), Color(0.55, 0.6, 0.66), false, 0.0, living_door))
+	box(Vector3(-0.051, -0.18, 0), Vector3(0.002, 1.7, 1.94), dark, false, 0.0, living_door)   # recessed panel behind the dials
+	_ring_lock(stone, dark, teal)
+	_gate(stone, dark, teal)
 	door_light = light(Vector3(23.0, 1.5, 0), Color(0.7, 0.85, 0.85), 1.0, 8)
 	_dress()
 	white_light = light(Vector3(23.2, 1.5, 0), Color(1, 1, 1), 0.0, 14)
 
-## Each plate's glyph on its front face (ids/angles from door.agent_view, set once after the deal).
-func plate_glyphs(ids: Array, rots: Array) -> void:
-	for i in plates.size():
-		var tex: Texture2D = load("res://art/symbols/%s.svg" % [ids[i]])
-		var sp := Sprite3D.new()
-		sp.texture = tex
-		sp.pixel_size = 0.36 / sqrt(2.0) / tex.get_width()   # fits inside the inlay at any turn
-		sp.shaded = false   # keep the approved teal-on-dark glyph colours
-		sp.position.x = -0.004   # 2 mm in front of the plate face
-		# face -X; roll negated so it turns clockwise like the HUD panel
-		sp.rotation = Vector3(0, -PI / 2, -float(rots[i]))
-		plates[i].add_child(sp)
+## Ring lock on the slab: 4 dials (5 wedges each, pointer on top), 4 sync lights, a lever.
+func _ring_lock(stone: Color, dark: Color, teal: Color) -> void:
+	for i in 4:
+		var z := -0.75 + i * 0.5
+		var pv := Node3D.new()
+		pv.position = Vector3(-0.07, -0.15, z)
+		living_door.add_child(pv)
+		var disc := cyl(Vector3.ZERO, 0.21, 0.05, stone, true, pv)
+		disc.mesh.radial_segments = 20
+		disc.rotation.z = PI / 2   # axis along X, face towards the agent (-X)
+		var rim := cyl(Vector3(0.01, 0, 0), 0.235, 0.04, dark, true, pv)
+		rim.rotation.z = PI / 2
+		for k in 5:
+			var th := k * TAU / 5.0
+			var ln := box(Vector3(-0.026, cos(th + PI / 5) * 0.105, sin(th + PI / 5) * 0.105), Vector3(0.004, 0.21, 0.008), Color(0.05, 0.05, 0.08), false, 0.0, pv)
+			ln.rotation.x = th + PI / 5
+			var sp := Sprite3D.new()
+			sp.shaded = false
+			sp.position = Vector3(-0.03, cos(th) * 0.13, sin(th) * 0.13)
+			sp.rotation = Vector3(0, -PI / 2, -th)   # upright pointing out from the hub, turns with the dial
+			pv.add_child(sp)
+		box(Vector3(-0.1, 0.06, z), Vector3(0.03, 0.05, 0.05), teal, false, 2.5, living_door)   # fixed pointer above the dial
+		dials.append(pv)
+		sync_lights.append(box(Vector3(-0.07, 0.42, -0.36 + i * 0.24), Vector3(0.04, 0.1, 0.1), dark, true, 0.0, living_door))
+	lever = Node3D.new()
+	lever.position = Vector3(-0.08, -0.72, 0)
+	living_door.add_child(lever)
+	box(Vector3(0.02, 0, 0), Vector3(0.06, 0.14, 0.22), dark, true, 0.0, lever)
+	hero(box(Vector3(-0.12, 0.12, 0), Vector3(0.24, 0.05, 0.05), Color(0.85, 0.5, 0.15), true, 0.0, lever))
+	box(Vector3(-0.25, 0.12, 0), Vector3(0.07, 0.09, 0.09), Color(0.85, 0.5, 0.15), true, 0.0, lever)
+
+## Serpent gate dressing (static, world space): feathered serpents up both outer jambs,
+## an alien face on the lintel, two weathered alien heads + rubble at the base. Box-built, ink outlined.
+func _gate(stone: Color, dark: Color, teal: Color) -> void:
+	for s in [-1.0, 1.0]:
+		for k in 12:   # body: a chain of boxes snaking up the outer jamb
+			var y := 0.45 + k * 0.19
+			var zz: float = s * (1.62 + sin(k * 0.9) * 0.1)
+			box(Vector3(23.38, y, zz), Vector3(0.12, 0.17, 0.15), stone if k % 2 else dark, true)
+			if k % 3 == 1:   # feather tufts
+				box(Vector3(23.36, y, zz + s * 0.12), Vector3(0.06, 0.05, 0.12), teal, false, 1.2)
+		var hz: float = s * 1.62   # serpent head at the base, jaw open
+		hero(box(Vector3(23.3, 0.3, hz), Vector3(0.3, 0.2, 0.26), stone, true))
+		box(Vector3(23.12, 0.17, hz), Vector3(0.16, 0.06, 0.22), dark, true)
+		box(Vector3(23.18, 0.36, hz), Vector3(0.02, 0.04, 0.2), teal, false, 2.0)   # eye slit
+		_alien_head(Vector3(23.05, 0.0, s * 1.15), s, stone, dark, teal)
+	# lintel: alien face, big slanted eyes
+	hero(box(Vector3(23.33, 2.82, 0), Vector3(0.08, 0.36, 0.34), stone, true))
+	box(Vector3(23.33, 2.98, 0), Vector3(0.08, 0.1, 0.46), stone, true)
+	for e in [-1.0, 1.0]:
+		var ey := box(Vector3(23.28, 2.86, e * 0.09), Vector3(0.02, 0.06, 0.14), dark, false)
+		ey.rotation.x = e * 0.45
+		box(Vector3(23.27, 2.86, e * 0.09), Vector3(0.01, 0.02, 0.05), teal, false, 2.0)
+
+## A half-ruined stone alien head on the floor: tall cranium of cubes with chunks missing.
+func _alien_head(o: Vector3, s: float, stone: Color, dark: Color, teal: Color) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7 if s > 0 else 11   # fixed ruin pattern, same every run
+	box(o + Vector3(0, 0.1, 0), Vector3(0.3, 0.2, 0.22), dark, true)   # plinth
+	for row in 4:
+		var w := 0.14 + row * 0.05   # cranium widens upwards
+		for c in 3:
+			if row >= 2 and rng.randf() < 0.3:
+				continue   # broken chunk
+			box(o + Vector3(0, 0.28 + row * 0.11, (c - 1) * w / 3.0), Vector3(0.18, 0.11, w / 3.0), stone if (row + c) % 2 else dark, true)
+	for e in [-1.0, 1.0]:
+		var ey := box(o + Vector3(-0.1, 0.4, e * 0.05), Vector3(0.02, 0.05, 0.08), Color(0.05, 0.05, 0.08), false)
+		ey.rotation.x = e * 0.5
+	if s > 0:
+		box(o + Vector3(-0.1, 0.41, 0.05), Vector3(0.01, 0.02, 0.03), teal, false, 1.5)   # one eye still faintly lit
+	for k in 5:   # rubble
+		var r := box(o + Vector3(rng.randf_range(-0.35, -0.05), 0.04, rng.randf_range(-0.25, 0.25)), Vector3.ONE * rng.randf_range(0.05, 0.1), stone, true)
+		r.rotation = Vector3(rng.randf(), rng.randf(), rng.randf())
+
+## Each dial's 5 glyphs for this round (agent_view.rounds[r].dials).
+func dial_glyphs(ids: Array) -> void:
+	for i in dials.size():
+		var sps: Array = dials[i].get_children().filter(func(n): return n is Sprite3D)
+		for k in sps.size():
+			var tex: Texture2D = load("res://art/symbols/%s.svg" % [ids[i][k]])
+			sps[k].texture = tex
+			sps[k].pixel_size = 0.11 / tex.get_width()
+
+## New round: whirl every dial two turns.
+func spin_dials() -> void:
+	for i in dial_ang.size():
+		dial_ang[i] += TAU * 2.0
+
+## Per frame: ease dials to their wedge, light the syncs, ease the lever back.
+func animate_dials(pos: Array, syncs: int, open: bool, k: float) -> void:
+	for i in dials.size():
+		dial_ang[i] = lerp(dial_ang[i], -pos[i] * TAU / 5.0, k)
+		dials[i].rotation.x = dial_ang[i]
+		sync_lights[i].material_override.albedo_color = Color(1, 0.95, 0.5) if open or i < syncs else Color(0.36, 0.36, 0.36)
+	lever_kick = lerp(lever_kick, 0.0, k * 0.5)
+	lever.rotation.z = -lever_kick * 0.9
 
 ## Pouring water: columns wobble, chunks fall and loop, foam rings pulse on the surface.
 func animate_pour(t: float, on: bool, level: float) -> void:
