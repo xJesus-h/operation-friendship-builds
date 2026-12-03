@@ -586,7 +586,7 @@ func dial_glyphs(ids: Array) -> void:
 		for k in sps.size():
 			var tex: Texture2D = load("res://art/symbols/%s.svg" % [ids[i][k]])
 			sps[k].texture = tex
-			sps[k].pixel_size = 0.11 / tex.get_width()
+			sps[k].pixel_size = 0.14 / tex.get_width()   # big enough to read from the door
 
 ## New round: whirl every dial two turns.
 func spin_dials() -> void:

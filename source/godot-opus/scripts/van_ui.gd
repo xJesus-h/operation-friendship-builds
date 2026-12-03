@@ -405,6 +405,31 @@ func _build_hack(page: VBoxContainer) -> void:
 	brow.add_child(hold_lbl)
 
 ## DOOR: the door camera shows this round's 4 target symbols (upright), one big dial each.
+## Pop-up: one target symbol huge, so the van can describe every detail. Click to close.
+var door_pop: PanelContainer
+var door_pop_plate
+
+func _door_zoom(i: int) -> void:
+	if door_pop == null:
+		door_pop = PanelContainer.new()
+		var sb := _box(Color(0.93, 0.9, 0.8), 6)
+		sb.set_content_margin_all(20)
+		door_pop.add_theme_stylebox_override("panel", sb)
+		door_pop.position = Vector2(390, 90)
+		add_child(door_pop)
+		var v := VBoxContainer.new()
+		door_pop.add_child(v)
+		v.add_child(_lbl("", 22, Color.BLACK))
+		door_pop_plate = _plate(420)
+		door_pop_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(door_pop_plate)
+		v.add_child(_lbl("click to close", 14, Color(0.3, 0.3, 0.3)))
+		door_pop.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed: door_pop.visible = false)
+	door_pop.get_child(0).get_child(0).text = "DIAL %d" % [i + 1]
+	door_pop_plate.sym_id = door_syms[i].sym_id
+	door_pop_plate.queue_redraw()
+	door_pop.visible = true
+
 func _build_door(page: VBoxContainer) -> void:
 	door_lbl = _now_lbl()
 	page.add_child(door_lbl)
@@ -413,7 +438,7 @@ func _build_door(page: VBoxContainer) -> void:
 	row.add_theme_constant_override("separation", 22)
 	page.add_child(row)
 	var tg: Array = vg.view["targets"][0]
-	var big := 160 if not vg.solo else 124
+	var big := 190 if not vg.solo else 124
 	for i in tg.size():
 		var col := VBoxContainer.new()
 		row.add_child(col)
@@ -428,8 +453,11 @@ func _build_door(page: VBoxContainer) -> void:
 		col.add_child(ring)
 		var p = _plate(big * 0.8)
 		p.sym_id = tg[i]
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE   # let the ring take the click
 		ring.add_child(p)
 		door_syms.append(p)
+		ring.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		ring.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed: _door_zoom(i))
 	if vg.solo:
 		page.add_child(_lbl("Solo: click each dial's symbol below to call it. He pulls the lever after 4 calls.", 14, C_TEAL.lightened(0.4)))
 		var grid := GridContainer.new()

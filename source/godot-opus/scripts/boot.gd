@@ -406,6 +406,9 @@ func _doorshots() -> void:
 	game.hud.door_panel.show_dials(game.door_step, game.dial_pos)
 	game.hud.door_panel.visible = true
 	await _snap("door_panel")
+	game.hud.door_panel.open_zoom(0)
+	await _snap("door_zoom")
+	game.hud.door_panel.close_zoom()
 	for pic in [0, 2, 4, 5, 7]:
 		for b in game.hud.door_panel.slot_btns:
 			b.get_child(0).picture = pic
@@ -423,6 +426,9 @@ func _doorshots() -> void:
 	ui.setup(v, self, false)
 	ui.show_screen("DOOR")
 	await _snap("door_van")
+	ui._door_zoom(0)
+	await _snap("door_van_zoom")
+	ui.door_pop.visible = false
 	game.state = game.S.MOSAIC
 	ui.show_screen("MOSAIC")
 	await _snap("mosaic_van")
