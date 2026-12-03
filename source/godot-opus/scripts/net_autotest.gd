@@ -148,11 +148,9 @@ func run(_boot: Node) -> void:
 	ok(await until(func(): return ui.cam_tex[0].get_width() == 64, 6.0) and ui.cam_status[0].text.begins_with("JAMMED"), "pump-room cam is jammed during the vents (van can't see which pipe pours)")
 	# VENTS: agent sees the pouring pipe, van has the manifold; the van works it over ENet
 	var leak: int = g.vent_correct
-	var m: int = DoorData.main_of(leak - 1)
-	var o: int = Game.overflow_of(m)
-	var bi: int = g.door.agent_view["vents"]["serials"].find(v.view["vents"]["bleed"][o])
-	var bp: Vector3 = g.world.vent_info[bi]["pos"]
-	var w1: int = m * 3 + 1 if m * 3 + 1 != leak else m * 3 + 2
+	var lp: Vector3 = g.world.vent_info[leak - 1]["pos"]
+	var w1: int = leak % 9 + 1
+	var wp: Vector3 = g.world.vent_info[w1 - 1]["pos"]
 	# first run: practice valve before the clock (both players are human)
 	var tp: float = g.time_left
 	v.select(g.door.serial_of(w1))
@@ -169,16 +167,19 @@ func run(_boot: Node) -> void:
 	ok(await until(func(): return g.drill == "" and g.sel == ""), "van turns the TEST wheel 4 times: practice done, clock runs")
 	v.select(g.door.serial_of(w1))
 	v.patch(g.door.serial_of(w1))
-	v.main(m)
-	ok(await until(func(): return not g.main_open[m] and g.sel == g.door.serial_of(w1)) and await until(func(): return v.snap.get("mains", [])[m] == false),
-		"van selects a valve and shuts its main over ENet; van sees it")
-	g.player.position = Vector3(bp.x, 0, bp.z)
-	g.in_e = true                                   # agent bleeds the overflow main the van named
+	ok(await until(func(): return g.patched == g.door.serial_of(w1)) and await until(func(): return v.snap.get("patched", "") == g.door.serial_of(w1)),
+		"van selects a pipe and patches into its motor over ENet; van sees it")
+	v.crank(PI)
+	await adv(0.3)
+	ok(g.crank == 0.0 and not v.snap.get("bracing", true), "nobody on the pipe's wheel: the crank slips")
+	g.player.position = Vector3(wp.x, 0, wp.z)
+	g.in_e = true
+	await adv(0.1)
+	ok(g.bracing and await until(func(): return v.snap.get("bracing", false)), "agent holds E on that pipe's wheel; van sees him bracing")
 	v.crank(Game.CRANK_RAD)
+	ok(await until(func(): return g.wrong_vents == 1) and await until(func(): return v.snap.get("wrong_vents", 0) == 1), "wrong valve cranked shut: that pipe bursts, van sees it")
+	g.in_e = false
 	var t0: float = g.time_left
-	await adv(10.1)
-	ok(g.vent_bursts == 1 and await until(func(): return v.snap.get("vent_bursts", 0) == 1), "wrong valve cranked shut: pipe floods, van sees it")
-	ok(g.bleeding == o and v.snap.get("bleeding", -1) == o and g.pressure[o] < 0.5, "agent's bleed keeps the overflow main out of the red; van sees it")
 	v.select(g.door.leak_serial())
 	await until(func(): return g.sel == g.door.leak_serial())
 	var tc: float = g.time_left
@@ -186,9 +187,12 @@ func run(_boot: Node) -> void:
 	await until(func(): return g.time_left < tc - 2.0)
 	ok(g.time_left < tc - 2.5, "a cut trace line costs the van 0:03 (live clock)")
 	v.patch(g.door.leak_serial())
+	g.player.position = Vector3(lp.x, 0, lp.z)
+	g.in_e = true
+	await adv(0.1)
 	v.crank(Game.CRANK_RAD)
 	await adv(0.5)
-	ok(g.vent_shut and await until(func(): return v.st() == "ELEVATOR" and v.snap.get("vent_shut", false)), "van cranks the pouring pipe's valve -> lift beat on both screens")
+	ok(g.vent_shut and await until(func(): return v.st() == "ELEVATOR" and v.snap.get("vent_shut", false)), "agent braces, van cranks the pouring pipe's valve -> lift beat on both screens")
 	g.in_e = false
 	# ELEVATOR: agent flips breakers (sees lamps), van has the wiring and sees only meters
 	g.player.position = World.POS_BREAKERS
