@@ -69,32 +69,18 @@ const WaterShader := preload("res://shaders/water.gdshader")
 const FlameShader := preload("res://shaders/flame.gdshader")
 const SmokeShader := preload("res://shaders/smoke.gdshader")
 const WallShader := preload("res://shaders/wall.gdshader")
-const PropPaint := preload("res://shaders/prop_paint.gdshader")
-# V5b: surfaces painted with the cutscene's own artwork (crops of the video frames, art/tex/)
-const TEX := {
-	"wall": preload("res://art/tex/wall.png"), "ceiling": preload("res://art/tex/ceiling.png"),
-	"floor": preload("res://art/tex/floor.png"), "duct": preload("res://art/tex/duct.png"),
-	"pipe_rust": preload("res://art/tex/pipe_rust.png"), "lockers": preload("res://art/tex/lockers.png"),
-	"sign": preload("res://art/tex/sign.png"),
-}
-# Blender material name -> [texture, triplanar scale (repeats per metre), tint]
-const PROP_TEX := {
-	"duct_teal": ["duct", 1.2, Color(1.6, 1.6, 1.6)], "duct_band": ["duct", 1.2, Color(1.1, 1.15, 1.2)],
-	"pipe_rust": ["pipe_rust", 1.6, Color(1, 1, 1)], "locker_blue": ["lockers", 0.55, Color(1, 1, 1)],
-	"locker_dark": ["lockers", 0.55, Color(0.7, 0.7, 0.75)], "rust_dark": ["pipe_rust", 2.5, Color(0.6, 0.5, 0.45)],
-}
+# Art rule: flat cel colours + ink outlines everywhere; the photo crops in art/tex/ are no longer applied.
 var pours: Array = []      # falling water columns from the burst main
 var drops: Array = []      # chunks of water falling down each column
 var splashes: Array = []   # foam rings where the columns hit the surface
 const POUR_POINTS := [Vector3(3.4, 0, 0.0), Vector3(4.4, 0, -1.2), Vector3(6.4, 0, 0.9)]
 
-## Walls/floor/ceiling: toon-lit grime shader (patches, waterline, rust streaks, scuffs).
-func wall_mat(col: Color, streaks := true, tex := "wall") -> ShaderMaterial:
+## Walls/floor/ceiling: flat cel colour (tex kept so callers need no change).
+func wall_mat(col: Color, streaks := true, _tex := "wall") -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = WallShader
 	m.set_shader_parameter("base", col)
 	m.set_shader_parameter("streaks", 1.0 if streaks else 0.0)
-	m.set_shader_parameter("paint", TEX[tex])
 	return m
 
 func mat(col: Color, outline := false, glow := 0.0) -> StandardMaterial3D:
@@ -677,23 +663,17 @@ func burst_extra(index: int) -> void:
 	for j in range(2, 4):
 		ripples[j].position = Vector3(p.x, ripples[j].position.y, p.z)
 
-## A sign plate showing the DANGER / PIPELINE sign painted in the cutscene.
+## A flat red DANGER / PIPELINE sign plate (as painted in the cutscene) with white stencil text.
 func painted_sign(pos: Vector3, rot_y: float) -> void:
 	var q := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(0.62, 0.57)
 	q.mesh = qm
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = TEX["sign"]
-	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	m.emission_enabled = true
-	m.emission_texture = TEX["sign"]
-	m.emission_energy_multiplier = 0.4
-	q.material_override = m
+	q.material_override = mat(Color(0.78, 0.16, 0.14), false, 0.4)
 	q.position = pos
 	q.rotation.y = rot_y
 	add_child(q)
+	label("DANGER\nPIPELINE", Vector3(0, 0, 0.005), 0.0, Color(0.97, 0.94, 0.88), 22, q)
 
 ## Load a Blender prop (.glb) and turn its flat colours into cel-shaded toon + black outline.
 func prop(name: String, pos: Vector3, rot_y := 0.0, parent: Node3D = null, grow := 0.014) -> Node3D:
@@ -730,18 +710,6 @@ func _toonify(n: Node, grow: float, grade := false) -> void:
 			if nm == "stencil":
 				col = Color(0.82, 0.88, 0.95)     # pale stencil so VENT 1/2/3 reads on the painted duct
 			var m := mat(col, outline, 3.0 if "glow" in nm else 0.0)
-			if PROP_TEX.has(nm):   # paint it with the cutscene's artwork; keep the black outline pass
-				var pt: Array = PROP_TEX[nm]
-				var sm := ShaderMaterial.new()
-				sm.shader = PropPaint
-				sm.set_shader_parameter("paint", TEX[pt[0]])
-				sm.set_shader_parameter("scale", float(pt[1]))
-				sm.set_shader_parameter("tint", pt[2])
-				if outline:
-					sm.next_pass = m.next_pass
-					m.next_pass.grow_amount = grow
-				mi.set_surface_override_material(si, sm)
-				continue
 			if outline:
 				m.next_pass.grow_amount = grow
 			mi.set_surface_override_material(si, m)
