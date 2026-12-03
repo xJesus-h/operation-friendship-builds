@@ -18,6 +18,8 @@ var route_t := 0.0
 var stuck_said := false
 var piece := -1
 var placed := {}
+var set_round := -1
+var set_dials := {}          # dials set from the van's calls this round
 
 func _init(game: Node) -> void:
 	g = game
@@ -64,7 +66,7 @@ func tick(d: float) -> void:
 				said["touch"] = true
 				g.player.position = World.POS_DOOR + Vector3(-1.5, 0, 0)
 				g.press_interact()
-				radio("There's a DOOR. Sixteen plates on it, every one twisted round a different way. Call them — one at a time.")
+				radio("There's a DOOR. Four stone dials under it, symbols all round them, and a lever. Call me the symbols.")
 		S.DOOR:
 			_answer("plate")
 		S.MOSAIC:
@@ -73,7 +75,7 @@ func tick(d: float) -> void:
 					if not placed.has(p):
 						piece = p
 						break
-				radio("Piece %s: %s. Where does it go?" % [DoorData.PIECE_NAMES[piece], DoorData.GLYPHS[av["tray"][piece]]])
+				radio("Piece %s: %s. Where does it go?" % [DoorData.PIECE_NAMES[piece], DoorData.SYMBOLS[av["tray"][piece]]["name"]])
 			_answer("slot")
 	heard = heard.filter(func(a): return a.get("kind", "") in ["vent", "plate", "slot"])
 
@@ -95,9 +97,20 @@ func _answer(kind: String) -> void:
 				radio("Shutting vent %d — %s." % [n, a["value"]])
 				g.press_vent(n)
 		"plate":
-			var idx: int = av["plates"].find(a["value"])
-			if idx >= 0:
-				g.press_plate(idx)
+			# find the dial holding the called symbol this round, turn it there; lever once all 4 are set
+			if set_round != g.door_step:
+				set_round = g.door_step
+				set_dials.clear()
+			var dl: Array = av["rounds"][g.door_step]["dials"]
+			for i in dl.size():
+				var k: int = dl[i].find(a["value"])
+				if k >= 0:
+					while g.dial_pos[i] != k:
+						g.turn_dial(i, 1)
+					set_dials[i] = true
+			if set_dials.size() >= dl.size():
+				set_dials.clear()
+				g.pull_sync()
 		"slot":
 			if piece >= 0 and g.place_mosaic(piece, int(a["value"])):
 				placed[piece] = true

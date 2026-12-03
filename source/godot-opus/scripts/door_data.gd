@@ -287,6 +287,13 @@ func check_sync(r: int, pos: Array) -> bool:
 			return false
 	return true
 
+## Host/test helper: the wedge each dial must point at in round r.
+func solution(r: int) -> Array:
+	var out: Array = []
+	for i in DIALS:
+		out.append(agent_view["rounds"][r]["dials"][i].find(partner_view["targets"][r][i]))
+	return out
+
 ## Which dials are wrong (host only; the agent hears only how many).
 func wrong_dials(r: int, pos: Array) -> int:
 	var n := 0

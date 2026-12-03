@@ -512,11 +512,19 @@ func turn_dial(i: int, dir: int) -> void:
 		Audio.play("plate_press", -6.0)
 	hud.door_panel.set_dials(dial_pos)
 
+## Test/shot helper: turn every dial onto this round's targets.
+func solve_dials() -> void:
+	var want: Array = door.solution(door_step)
+	for i in want.size():
+		while dial_pos[i] != want[i]:
+			turn_dial(i, 1)
+
 ## Agent pulls the lever: the host checks all 4 dials against this round's targets.
 func pull_sync() -> void:
 	if state != S.DOOR or door_open:
 		return
 	hands.pulse()
+	world.lever_kick = 1.0
 	if door.check_sync(door_step, dial_pos):
 		door_step += 1
 		if not test_mode:
