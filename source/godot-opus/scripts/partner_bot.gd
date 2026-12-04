@@ -10,11 +10,13 @@ const World := preload("res://scripts/world.gd")
 
 const WAKE := "Hey — HEY! Open your eyes! Can you hear me? You're pinned and the water's coming in FAST. Do NOT pass out on me!"
 const WATER_PINNED := "It's at your chin — LIFT that pipe! Hold it, push, NOW!"
-const PIPE := "You're out — good, GOOD. Nine vents over you, one of them is pouring. Read me its code and I'll close the valve!"
-const VENT_CALL := "Which pipe is pouring? Read me its code — press 1-9 for that vent."
-const BRACE := "I'm on %s's motor. Stand under it and HOLD E on its wheel while I crank!"
-const WATER_STANDING := "It's up to your chest! Find that code — GO!"
-const VENT_WRONG := "That wasn't it — I opened the wrong valve, another pipe's blown! Read it again, slower!"
+const PIPE := "You're out — good, GOOD. Nine vents over you, one of them is pouring. Tell me which and I'll trace its line!"
+const VENT_CALL := "Which vent is pouring? Call me its number — press 1-9."
+const HANDLE := "Vent %d… tracing its pipe on my map… it runs to the %s handle. Right-hand wall — HOLD E on it!"
+const PUMPS := "Flow's cut, but the line's spiking! I'm dragging the pumps — watch the needles: high, low or green?"
+const PUMPS_HOLD := "Hold it… hold it… all three needles in the green…"
+const WATER_STANDING := "It's up to your chest! Which vent — GO!"
+const VENT_WRONG := "That wasn't it — wrong handle, another vent's blown! Check the number, call it again!"
 const VENT_RIGHT := "THAT'S it — water's stopping! Don't celebrate. Corridor. MOVE."
 const ELEVATOR := "Elevator's dropping! I've got the panel wiring: get to the breakers by the side door and read me the lamps (1-8)."
 const FLIPS := "Got your lamps. Flip %s — in that order, or the master trips."
@@ -40,21 +42,21 @@ const HOLD_OFF := 0.7
 
 var view: Dictionary
 var holding := false
-var valve := ""                # serial the agent read out, waiting to be worked on the manifold
-var valve_t := 0.0
-var cranking := false
-var last_crank := 0.0
-const CRANK_SPEED := TAU * 0.4  # radians/s the bot turns the wheel (4 turns ~ 10 s)
+var vent := 0                  # the vent number the agent called, waiting to be traced on the map
+var vent_t := 0.0
+var pump_dir := [1.0, 1.0, 1.0] # which way the bot thinks each pump moves its needle (flips at the end stops)
+var green_said := false
+const PUMP_SPEED := 0.12        # slider travel per second while easing a pump
 var plan_line := ""            # the flips the bot calls once it has the lamps
 
 func _init(partner_view: Dictionary) -> void:
 	view = partner_view
 
-## The agent read something out (solo: keys 1-9 under the vents / flips at the panel stand in for his voice).
+## The agent read something out (solo: keys 1-9 at the vents / flips at the panel stand in for his voice).
 func hear(kind: String, value) -> void:
-	if kind == "serial":
-		valve = str(value)
-		valve_t = 0.0
+	if kind == "vent":
+		vent = int(value)
+		vent_t = 0.0
 	elif kind == "lamps":
 		var p := plan(view, value)
 		plan_line = FLIPS % ", ".join(p.map(func(i): return str(i + 1))) if not p.is_empty() else ""
@@ -64,23 +66,13 @@ func tick(g, d: float) -> void:
 	if plan_line != "" and g.state == g.S.ELEVATOR and not g.code_ok and g.near(World.POS_BREAKERS, 1.6) and g.dialog_hold <= 0.0:
 		g.say(plan_line, 6.0)
 		plan_line = ""
-	if valve != "" and g.state == g.S.VENTS:
-		valve_t += d
-		if valve_t >= DIGIT_GAP * 3 and not cranking:
-			var n: int = g.door.valve(valve)
-			if n == 0 or not g.van_request("select", valve):
-				valve = ""
-				return
-			g.van_request("patch", valve)           # the bot is the van: it patches into the motor at once
-			g.say(BRACE % valve, 6.0)
-			cranking = true
-	if cranking:
-		g.van_request("crank", d * CRANK_SPEED)
-	# stop when the valve has turned (crank snaps back to 0) or the beat is over
-	if cranking and (g.state != g.S.VENTS or (last_crank > 0.5 and g.crank < last_crank)):
-		cranking = false
-		valve = ""
-	last_crank = g.crank
+	if vent > 0 and g.state == g.S.VENTS:
+		vent_t += d
+		if vent_t >= DIGIT_GAP * 3:          # traces the called vent's pipe on ITS map (partner_view)
+			g.say(HANDLE % [vent, DoorData.handle_name(view["vents"]["to"][vent - 1]).to_upper()], 8.0)
+			vent = 0
+	if g.state == g.S.VENTS and g.handle_ok:
+		_ease_pumps(g, d)
 	if g.code_ok and not g.jammed and g.state == g.S.ELEVATOR:
 		var want: bool = g.lift_p < HOLD_ON or (holding and g.lift_p < HOLD_OFF)
 		if want != holding:
@@ -89,6 +81,25 @@ func tick(g, d: float) -> void:
 	elif holding:
 		holding = false
 		g.van_request("hold", false)
+
+## Flow cut: the bot drags each pump by what the agent would call for its needle (high / low / green).
+## shortcut: reads g.gauge_word() as the solo agent's voice; it can't tell a pump's direction, so it learns it
+## at the end stops (a pump pushed to 0 or 1 without reaching green runs the other way next).
+func _ease_pumps(g, d: float) -> void:
+	var all := true
+	for i in g.pump.size():
+		var w: String = g.gauge_word(i)
+		if w == "green" or (g.drill != "" and i > 0):
+			continue
+		all = false
+		var v: float = g.pump[i] + pump_dir[i] * (1.0 if w == "low" else -1.0) * PUMP_SPEED * d
+		if v <= 0.0 or v >= 1.0:
+			pump_dir[i] = -pump_dir[i]
+		g.van_request("pump", [i, clampf(v, 0.0, 1.0)])
+	if all and not green_said:
+		green_said = true
+		g.say(PUMPS_HOLD, 3.0)
+	green_said = green_said and all
 
 func lift_call() -> String:
 	return ELEVATOR

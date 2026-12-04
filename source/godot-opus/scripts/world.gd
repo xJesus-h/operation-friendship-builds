@@ -21,7 +21,6 @@ const POS_DOOR := Vector3(23.8, 0, 0)
 var env: Environment
 var water: MeshInstance3D
 var pipe: Node3D
-var vents: Array = []        # status lamp per vent (index = number - 1)
 var vent_info: Array = []    # {num, shape, colour, pos} per vent — what the agent can see on it
 var sprinklers: Array = []
 var smoke: Array = []
@@ -270,10 +269,6 @@ func build() -> void:
 				l.outline_size = 14
 				l.outline_modulate = Color(0.05, 0.1, 0.2)
 				l.shaded = true
-			var vw := cyl(pos + Vector3(0, -0.16, 0), 0.07, 0.03, Color(0.55, 0.57, 0.6), true)
-			for k in 2:   # spokes, so the van's remote motor turning it reads from below
-				box(Vector3(0, -0.025, 0), Vector3(0.17, 0.02, 0.025) if k == 0 else Vector3(0.025, 0.02, 0.17), Color(0.15, 0.15, 0.16), false, 0.0, vw)
-			vents.append(vw)
 			vent_info.append({"num": num, "shape": shape, "colour": cname, "pos": pos})
 	for p in [Vector3(1.5, 1.5, -2), Vector3(4, 1.5, 2.5), Vector3(6.5, 1.5, -1), Vector3(8.5, 1.5, 3), Vector3(5, 1.5, -3.5)]:
 		sprinklers.append(cyl(p, 0.03, 2.9, Color(0.6, 0.85, 1.0, 0.6)))
@@ -727,10 +722,6 @@ func _recolour(n: Node, part: String, col: Color) -> void:
 			if m is StandardMaterial3D:
 				(m as StandardMaterial3D).albedo_color = col
 
-## The van's remote valve motor turned vent i's valve wheel by rad (it spins by itself on the agent's side).
-func turn_valve(i: int, rad: float) -> void:
-	vents[i].rotate_y(-rad)
-
 ## The burst vent: water pours out of it (pour column 0 moves under that vent).
 func set_burst_vent(index: int) -> void:
 	var p: Vector3 = vent_info[index]["pos"]
@@ -744,7 +735,7 @@ func set_burst_vent(index: int) -> void:
 	for j in 2:
 		ripples[j].position = Vector3(p.x, ripples[j].position.y, p.z)
 
-## The van shut the wrong valve: that pipe bursts too (pour column 1 moves under it; one extra is enough).
+## The agent turned a wrong handle: a vent on that line bursts too (pour column 1 moves under it; one extra is enough).
 func burst_extra(index: int) -> void:
 	if pours.size() < 2:
 		return
@@ -870,24 +861,109 @@ func walkable(p: Vector3, side_open: bool, crouch := false, shimmy := false, hat
 	return false
 
 # ---------------------------------------------------------------- V6 co-op: agent-side physical clues
-# (new, separate from the room build above: serial stencils, vent steam, floor sign, breaker panel)
+# (new, separate from the room build above: valve bank + gauges, vent steam, floor sign, breaker panel)
 const POS_FLOOR_SIGN := Vector3(16.9, 0, 1.0)     # where the agent stands to read the floor sign
 const POS_BREAKERS := Vector3(11.4, 0, -1.0)      # ...and the lift breaker panel
 var steam: Array = []                              # steam clouds on the dry vents
 
-## Each vent's code on a big plate beside its number, both sides of the duct (the van only knows vents by code).
-func stencil_serials(serials: Array) -> void:
-	for i in vent_info.size():
-		var p: Vector3 = vent_info[i]["pos"]
-		@warning_ignore("integer_division")
-		var dx: float = DUCT_XS[i / 3]
-		for side in [-1.0, 1.0]:
-			box(Vector3(dx + side * 0.562, VENT_Y - 0.02, p.z + side * 0.52), Vector3(0.01, 0.36, 0.78), Color(0.08, 0.09, 0.1), true)
-			var l := label(serials[i], Vector3(dx + side * 0.57, VENT_Y - 0.02, p.z + side * 0.52), side * PI / 2,
-				Color(1.0, 0.86, 0.3), 80)
-			l.pixel_size = 0.004
-			l.outline_size = 10
-			l.outline_modulate = Color(0.0, 0.0, 0.0)
+## The valve bank on the right-hand wall: 6 handles (colour + shape), each piped up into the ceiling, and
+## 3 pressure gauges mounted on the lines above them (needle + green band). Only the agent ever sees these.
+const BANK_Z := 4.98                               # wall face; the bank faces the room (-z)
+const HANDLE_XS := [5.25, 4.75, 4.25, 3.75, 3.25, 2.75]    # left to right as he faces the wall (+z): x falls
+const HANDLE_Y := 1.15
+const GAUGE_XS := [5.0, 4.0, 3.0]
+const GAUGE_Y := 1.85
+const HANDLE_COLS := [Color(0.86, 0.17, 0.13), Color(0.97, 0.64, 0.08), Color(0.2, 0.7, 0.3),
+	Color(0.18, 0.44, 0.92), Color(0.58, 0.3, 0.85), Color(0.97, 0.45, 0.72)]
+const GREEN_LO := 0.42
+const GREEN_HI := 0.58
+const DIAL_SWEEP := 2.3                            # needle angle either side of straight up at 0 / 1
+var handles: Array = []      # the turning part of each handle (spins about the wall normal)
+var needles: Array = []      # needle pivot per gauge
+
+## A node on the wall facing the room: local +z = toward the agent, local +x = his right.
+func _on_wall(x: float, y: float, dz: float) -> Node3D:
+	var n := Node3D.new()
+	n.position = Vector3(x, y, BANK_Z - dz)
+	n.rotation.y = PI
+	add_child(n)
+	return n
+
+func valve_bank(names: Array) -> void:
+	var plate := box(Vector3(4.0, 1.6, BANK_Z + 0.01), Vector3(3.3, 1.9, 0.04), Color.WHITE)
+	plate.material_override = wall_mat(Color(0.34, 0.36, 0.35), true)      # grimy steel, same shader as the walls
+	for r in [[4.0, 2.55, 3.4, 0.07], [4.0, 0.65, 3.4, 0.07]]:
+		box(Vector3(r[0], r[1], BANK_Z - 0.02), Vector3(r[2], r[3], 0.05), Color(0.16, 0.17, 0.17), true)
+	var hdr := cyl(Vector3(4.0, 2.78, BANK_Z - 0.1), 0.07, 3.0, RUST, true)    # header main the six lines feed
+	hdr.rotation.z = PI / 2
+	for i in HANDLE_XS.size():
+		var x: float = HANDLE_XS[i]
+		cyl(Vector3(x, (HANDLE_Y + 2.78) / 2, BANK_Z - 0.1), 0.045, 2.78 - HANDLE_Y, RUST, true)
+		var stub := cyl(Vector3(x, HANDLE_Y, BANK_Z - 0.14), 0.065, 0.2, Color(0.4, 0.42, 0.42), true)
+		stub.rotation.x = PI / 2
+		var root := _on_wall(x, HANDLE_Y, 0.26)
+		var turn := Node3D.new()
+		root.add_child(turn)
+		var col: Color = HANDLE_COLS[i]
+		var mi := MeshInstance3D.new()
+		match String(names[i][1]):
+			"circle":
+				var tm := TorusMesh.new()
+				tm.inner_radius = 0.08
+				tm.outer_radius = 0.13
+				mi.mesh = tm
+				mi.rotation.x = PI / 2
+			"square":
+				var bm := BoxMesh.new()
+				bm.size = Vector3(0.22, 0.22, 0.05)
+				mi.mesh = bm
+			_:
+				var pm := PrismMesh.new()
+				pm.size = Vector3(0.27, 0.24, 0.05)
+				mi.mesh = pm
+		mi.material_override = mat(col, true)
+		hero(mi)
+		turn.add_child(mi)
+		box(Vector3(0, 0, 0.03), Vector3(0.2, 0.035, 0.03), Color(0.12, 0.12, 0.13), false, 0.0, turn)   # spoke: the turn reads
+		var hub := cyl(Vector3(0, 0, 0.04), 0.035, 0.05, Color(0.2, 0.2, 0.21), true, turn)
+		hub.rotation.x = PI / 2
+		handles.append(turn)
+		var tag := _on_wall(x, HANDLE_Y + 0.3, 0.17)            # painted name tag over the handle, in front of its pipe: never colour alone
+		box(Vector3.ZERO, Vector3(0.44, 0.2, 0.02), Color(0.86, 0.82, 0.7), true, 0.0, tag)
+		box(Vector3(0, 0.085, 0.012), Vector3(0.44, 0.03, 0.005), col, false, 0.0, tag)
+		var l := label("%s\n%s" % [String(names[i][0]).to_upper(), String(names[i][1]).to_upper()], Vector3(0, -0.012, 0.015), 0.0, Color(0.08, 0.08, 0.08), 26, tag)
+		l.pixel_size = 0.0027
+		l.line_spacing = -6
+	for g in GAUGE_XS.size():
+		var root := _on_wall(GAUGE_XS[g], GAUGE_Y, 0.2)
+		var rim := cyl(Vector3.ZERO, 0.25, 0.07, Color(0.22, 0.23, 0.22), true, root)
+		rim.rotation.x = PI / 2
+		hero(rim)
+		var face := cyl(Vector3(0, 0, 0.03), 0.215, 0.02, Color(0.9, 0.86, 0.74), false, root)
+		face.rotation.x = PI / 2
+		(face.mesh as CylinderMesh).radial_segments = 32
+		for k in 36:     # the scale: red ends, green band, dark ticks between
+			var v := (k + 0.5) / 36.0
+			var a := lerpf(-DIAL_SWEEP, DIAL_SWEEP, v)
+			var zone := v > GREEN_LO and v < GREEN_HI or v < 0.12 or v > 0.88
+			var c := Color(0.2, 0.68, 0.3) if v > GREEN_LO and v < GREEN_HI else (Color(0.82, 0.2, 0.14) if zone else Color(0.25, 0.25, 0.24))
+			var seg := box(Vector3(sin(a), cos(a), 0) * 0.165 + Vector3(0, 0, 0.045), Vector3(0.03, 0.05 if zone else 0.025, 0.006), c, false, 0.0, root)
+			seg.rotation.z = -a
+		var num := label(str(g + 1), Vector3(0, -0.105, 0.05), 0.0, Color(0.1, 0.1, 0.1), 40, root)
+		num.pixel_size = 0.004
+		var pivot := Node3D.new()
+		pivot.position = Vector3(0, 0, 0.055)
+		root.add_child(pivot)
+		var nd := box(Vector3(0, 0.075, 0), Vector3(0.024, 0.19, 0.01), Color(0.06, 0.06, 0.07), true, 0.0, pivot)
+		hero(nd)
+		cyl(Vector3(0, 0, 0.01), 0.028, 0.03, Color(0.1, 0.1, 0.1), true, pivot).rotation.x = PI / 2
+		needles.append(pivot)
+	set_needles([0.0, 0.0, 0.0])
+
+## Needle positions 0..1 (host state, agent screen only).
+func set_needles(v: Array) -> void:
+	for g in needles.size():
+		needles[g].rotation.z = -lerpf(-DIAL_SWEEP, DIAL_SWEEP, clampf(v[g], 0.0, 1.0))
 
 ## Thin steam on the eight dry vents (atmosphere only); the leaking one gets the water jet instead.
 func vent_steam(leak: int) -> void:

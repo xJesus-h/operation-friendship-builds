@@ -3,7 +3,7 @@ extends Node
 ## and streamed to the van as JPEG frames in real time (net.gd channel 2, so they never hold up the game data).
 ## Solo VAN: the same frames go straight to the van UI in-process.
 ## The agent is seen on camera as his full body (the Meshy soldier) — hidden from his own first-person view.
-## Low resolution on purpose: the feeds show WHERE he is and WHAT happens, but serials / breakers / floor sign
+## Low resolution on purpose: the feeds show WHERE he is and WHAT happens, but gauges / breakers / floor sign
 ## are unreadable on camera, so the co-op information split still holds.
 
 const Cutscene := preload("res://scripts/cutscene.gd")
@@ -93,8 +93,6 @@ func _process(delta: float) -> void:
 
 func _send(i: int) -> void:
 	var img: Image = vps[i].get_texture().get_image()
-	if i == 0 and game.state == game.S.VENTS:
-		img = _static()   # pump-room cam jammed during the vents: only the agent may see which pipe pours
 	if img == null or img.is_empty():
 		# headless (tests / dedicated host without a GPU): a tiny frame keeps the pipe honest
 		img = Image.create(8, 8, false, Image.FORMAT_RGB8)
@@ -121,12 +119,3 @@ func _update_avatar(delta: float) -> void:
 		anim.speed_scale = clampf(speed / 1.3, 0.6, 1.8)
 	elif anim.is_playing():
 		anim.pause()
-
-## Grey snow for a jammed camera.
-func _static() -> Image:
-	var img := Image.create(64, 36, false, Image.FORMAT_RGB8)
-	for y in 36:
-		for x in 64:
-			var v := randf() * 0.35
-			img.set_pixel(x, y, Color(v, v, v))
-	return img

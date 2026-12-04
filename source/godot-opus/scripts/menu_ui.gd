@@ -16,9 +16,9 @@ const C_RED := Color(0.85, 0.25, 0.18)
 const C_TEXT := Color(0.92, 0.9, 0.82)
 const CARDS := [
 	["agent", "AGENT — inside", "res://art/meshy/soldier_meshy.glb",
-		"SEE: the facility up close, first person — pipe codes, breakers, plates, the glyph pieces.\nDO: move, lift, press, place. Read out what you see; the game runs on your PC."],
+		"SEE: the facility up close, first person — the pouring vent, gauges, breakers, plates, the glyph pieces.\nDO: move, lift, turn, press, place. Read out what you see; the game runs on your PC."],
 	["van", "VAN OPERATOR — outside", "res://art/meshy/operator_meshy.glb",
-		"SEE: live CCTV, vent telemetry, the code note, the door order, the mosaic picture.\nDO: tell the agent what to do, key the lift code, hold the lift brake."],
+		"SEE: live CCTV, the pipe map, the breaker wiring, the door order, the mosaic picture.\nDO: tell the agent what to do, run the pumps, hold the lift brake."],
 ]
 
 var boot: Node

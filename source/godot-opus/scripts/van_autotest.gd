@@ -51,7 +51,7 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	v = boot.van
 	ui = boot.van_ui
 	ok(v.solo and v.view == h.door.partner_view and v.host == h, "solo VAN: the van model holds the host's partner_view")
-	ok(not v.view.has("plates") and not v.view.has("tray") and not v.view.has("holes") and not v.view["vents"].has("serials")
+	ok(not v.view.has("plates") and not v.view.has("tray") and not v.view.has("holes") and not v.view["vents"].has("leak")
 		and not v.view["lift"].has("floor") and not v.view["lift"].has("breakers"), "the van never gets agent_view data")
 	ok(ui.menu.size() == 6 and ui.cam_views.size() == 4, "UI: 6 menu screens, 4 CCTV feeds")
 	var cam_wait := Time.get_ticks_msec()
@@ -65,53 +65,52 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	# ---- PIPE -> VENTS
 	adv(3.5)
 	ok(h.state == S.VENTS and v.st() == "VENTS" and h.pipe_lifted, "scripted agent lifts the pipe; van sees VENTS")
-	ok(ui.valve_btns.size() == 9 and ui.vent_steps.text != "", "VENTS: 9 pipes to click, tutorial step card")
 	t0_check_digit_ignored()
-	# first run: practice valve before the clock (the van is human; the scripted agent needs no practice)
-	ok(v.snap["drill"] == "valve" and ui.test_btn.visible and ui.vent_steps.text.begins_with("○ Practice"), "practice valve card + TEST valve before the clock")
+	# first run: practice line before the clock (the van is human; the scripted agent needs no practice)
+	ok(v.snap["drill"] == "vents" and ui.pipe_map.practice and ui.pipe_map.paths.size() == 1 and ui.handle_btns.size() == 6
+		and ui.vent_steps.text.begins_with("○ Practice") and "Practice line" in radio(), "practice map (TEST pipe, 2 handles) + step card before the clock")
+	var mm := InputEventMouseMotion.new()
+	mm.position = ui.pipe_map.paths[0][2][2]
+	ui.pipe_map._gui_input(mm)
+	ok(ui.pipe_map.hover == 0, "hovering a pipe lights it up")
 	var tp: float = v.time_left()
-	ui.test_btn.pressed.emit()
-	adv(0.1)
-	drag(Game.CRANK_RAD + 0.3)
-	adv(0.1)
-	ok(h.sel == Game.TEST_VALVE and h.crank == 0.0 and h.patched == "" and ui.tracer.visible and not ui.crank_wheel.visible,
-		"TEST selected: the wheel is refused until the van patches into the motor (trace board shown)")
-	trace([Vector2(50, 129), Vector2(101, 129)])     # straight into a firewall block
-	adv(0.1)
-	ok(ui.tracer.pts.is_empty() and h.patched == "" and near(v.time_left(), tp), "trace hits a firewall: line cut, back to the van, free in practice")
-	trace(ui.tracer.SAFE.slice(1))
-	adv(0.1)
-	ok(h.patched == Game.TEST_VALVE and v.snap["patched"] == Game.TEST_VALVE and ui.crank_wheel.visible and not ui.tracer.visible,
-		"line traced from the van to the motor: TEST valve patched in, the wheel unlocks")
-	drag(-PI)     # anticlockwise does nothing
-	adv(2.0)
-	ok(h.sel == Game.TEST_VALVE and h.crank == 0.0 and near(v.time_left(), tp), "TEST selected, wrong-way drag ignored, clock stopped")
-	drag(Game.CRANK_RAD + 0.3)
-	adv(0.1)
-	ok(h.drill == "" and not ui.test_btn.visible and h.sel == "" and near(v.time_left(), tp - 0.1), "4 turns of the wheel: practice done, clock runs")
-	var leak_s: String = h.door.leak_serial()
-	ok(("Code on it: %s" % leak_s) in radio(), "agent radios the pouring pipe's code")
-	ok(ui.vent_steps.text.begins_with("○ Agent: read the pouring") and ui.vent_steps.text.ends_with("(step 1 of 4)"), "van step card: 4 steps")
-	ui.valve_btns[leak_s].pressed.emit()
-	adv(0.1)
-	ok(h.sel == leak_s and ui.tracer.visible and ui.vent_steps.text.ends_with("(step 3 of 4)"), "van clicks the pipe: trace board, step 3 of 4")
-	var tc: float = v.time_left()
-	trace([Vector2(50, 129), Vector2(101, 129)])
-	adv(0.1)
-	ok(near(v.time_left(), tc - 0.1 - Game.PATCH_PENALTY) and h.patched == "", "live clock: a cut trace line costs 0:03")
-	trace(ui.tracer.SAFE.slice(1))
-	adv(0.1)
-	ok(h.patched == leak_s, "van patches into the pouring pipe's valve motor")
-	adv(0.1)
-	ok(h.bracing and v.snap["bracing"] and ui.vent_status.text.begins_with("He's holding"), "scripted agent braces that pipe's wheel; van sees it")
+	var pr: Dictionary = v.view["vents"]["practice"]
+	ui.handle_btns[pr["handles"][0] if pr["handles"][0] != pr["to"] else pr["handles"][1]].pressed.emit()
+	adv(2.5)
+	ok(not h.handle_ok and h.wrong_handles == 0 and near(v.time_left(), tp) and h.drill == "vents", "practice: wrong handle is free, clock still stopped")
+	ui.handle_btns[pr["to"]].pressed.emit()
+	adv(2.5)
+	ok(h.handle_ok and v.snap["handle_ok"] and ui.pumps.live and ui.pumps.only_first and near(v.time_left(), tp), "practice: TEST handle turned, only pump 1 live")
+	slide(1, 0.0)
+	ok(ui.pumps.val[1] == 0.5, "practice: pumps 2 and 3 don't move")
+	var took_p := balance()
+	ok(h.drill == "" and Game.practiced.has("drill_vents") and not h.handle_ok and v.time_left() < tp and v.time_left() > tp - 1.6,
+		"pump 1 balanced by his calls: practice done, clock runs (%.0f s)" % took_p)
+	var leak: int = h.vent_correct
+	adv(1.5)
+	ok(("Vent %d is pouring" % leak) in radio() and not ui.pipe_map.practice and ui.pipe_map.paths.size() == 9, "agent radios the pouring vent; the real map (9 pipes)")
+	ok(ui.vent_steps.text.ends_with("(step 1 of 3)"), "van step card: 3 steps")
+	# the van follows that vent's pipe: where its drawn line ends is the handle (map only)
+	var end: Vector2 = ui.pipe_map.paths[leak - 1][2][-1]
+	var traced := -1
+	for hh in 6:
+		if absf(end.x - ui.pipe_map.hx(hh)) <= 12.5:
+			traced = hh
+	ok(traced == v.view["vents"]["to"][leak - 1], "vent %d's drawn pipe ends at its handle (%s)" % [leak, DoorData.handle_name(traced)])
+	var tw: float = v.time_left()
+	ui.handle_btns[(traced + 1) % 6].pressed.emit()
+	adv(2.5)
+	ok(h.wrong_handles == 1 and near(v.time_left(), tw - 2.5 - 5.0) and v.snap["wrong_handles"] == 1 and "WRONG HANDLE" in "\n".join(v.snap["log"]),
+		"wrong handle: another vent bursts, -0:05, van sees it")
+	adv(1.0)
+	ui.handle_btns[traced].pressed.emit()
+	adv(2.5)
+	ok(h.handle_ok and v.snap["handle_ok"] and ui.pumps.live and not ui.pumps.only_first and "Needles: 1" in radio(), "right handle: flow cut, 3 pumps live, agent radios his gauges")
+	ok(not v.snap.has("needle") and not v.snap.has("pump") and not v.snap.has("leak"), "the van's snapshot never carries needles or the pouring vent")
 	var t0: float = v.time_left()
-	drag(Game.CRANK_RAD * 0.5)
-	adv(0.1)
-	ok(near(h.crank, 0.5) and absf(ui.crank_wheel.angle - Game.CRANK_RAD * 0.5) < 0.4, "half the turns: valve half shut, the wheel turns with it")
-	drag(Game.CRANK_RAD * 0.5 + 0.3)
-	adv(0.1)
-	ok(h.vent_shut and v.st() == "ELEVATOR" and near(v.time_left(), t0 - 0.2 + 30.0) and h.wrong_vents == 0,
-		"van drags the CRANK wheel round: valve turns, +0:30, no wrong pipe, lift beat")
+	var took := balance()
+	ok(h.vent_shut and v.st() == "ELEVATOR" and v.time_left() > t0 - took + 29.0 and h.wrong_handles == 1,
+		"van slides the pumps by his high / low calls: sealed, +0:30, lift beat (%.0f s)" % took)
 
 	# ---- HACK: agent reads the lamps, van has the wiring, agent flips what the van says
 	adv(0.2)
@@ -229,43 +228,53 @@ func _one_run(boot: Node, seed_value: int) -> void:
 	adv(301.0)
 	ok(v.st() == "FAILED" and ui.end_lbl.text.begins_with("SIGNAL LOST"), "nobody shuts the vent: agent drowns / time runs out -> SIGNAL LOST")
 
-## Draw the patch-in line from the VAN point through pts with real mouse events (sweeps off: deterministic path).
-func trace(pts: Array) -> void:
-	var tr: Control = ui.tracer
-	tr.hazards_on = false
+## Set pump slider i with a real mouse click on its track.
+func slide(i: int, val: float) -> void:
+	var p: Control = ui.pumps
 	var e := InputEventMouseButton.new()
 	e.button_index = MOUSE_BUTTON_LEFT
 	e.pressed = true
-	e.position = tr.A
-	tr._gui_input(e)
-	for p in pts:
-		var mm := InputEventMouseMotion.new()
-		mm.position = p
-		tr._gui_input(mm)
+	e.position = Vector2(p.px(i), lerpf(p.BOT, p.TOP, val))
+	p._gui_input(e)
 	e = e.duplicate()
 	e.pressed = false
-	tr._gui_input(e)
-	tr.hazards_on = true
+	p._gui_input(e)
 
-## A van request the host must refuse: the brake while the agent is still at the vents.
-## Drag round the crank wheel by rad (clockwise if > 0) with real mouse events.
-func drag(rad: float) -> void:
-	var w: Control = ui.crank_wheel
-	var c: Vector2 = w.size / 2
-	var e := InputEventMouseButton.new()
-	e.button_index = MOUSE_BUTTON_LEFT
-	e.pressed = true
-	e.position = c + Vector2(50, 0)
-	w._gui_input(e)
-	var a := 0.0
-	while absf(a) < absf(rad):
-		a += 0.3 * signf(rad)
-		var mm := InputEventMouseMotion.new()
-		mm.position = c + Vector2.from_angle(a) * 50
-		w._gui_input(mm)
-	e = e.duplicate()
-	e.pressed = false
-	w._gui_input(e)
+## His latest needle call on the radio ("Needles: 1 HIGH, 2 low, 3 green") -> ["high", "low", "green"].
+func gauge_call() -> Array:
+	var line := ""
+	for l in h.radio:
+		if "Needles: " in l:
+			line = l
+	var out: Array = []
+	for part in line.get_slice("Needles: ", 1).trim_suffix("\"").split(", ", false):
+		out.append(part.get_slice(" ", 1).to_lower())
+	return out
+
+## Play the pumps by ear, like a van player: nudge each needle he calls high / low, wait for his next call,
+## halve the nudge when a needle flips past the green, and turn round at the end stops (pumps can run backwards).
+func balance(max_t := 150.0) -> float:
+	var step := [0.1, 0.1, 0.1]
+	var dir := [1.0, 1.0, 1.0]
+	var last := ["", "", ""]
+	var t := 0.0
+	var practice: bool = h.drill != ""
+	while h.state == S.VENTS and h.handle_ok and (h.drill != "") == practice and t < max_t:
+		var words := gauge_call()
+		for i in words.size():
+			var w: String = words[i]
+			if w == "green":
+				continue
+			if last[i] in ["low", "high"] and last[i] != w:
+				step[i] = maxf(0.02, step[i] * 0.5)
+			last[i] = w
+			var nv: float = ui.pumps.val[i] + dir[i] * (1.0 if w == "low" else -1.0) * step[i]
+			if nv < 0.0 or nv > 1.0:
+				dir[i] = -dir[i]
+			slide(i, clampf(nv, 0.0, 1.0))
+		adv(1.5)
+		t += 1.5
+	return t
 
 func t0_check_digit_ignored() -> void:
 	v.hold(true)

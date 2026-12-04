@@ -11,7 +11,7 @@ const BUSES := ["SFX", "Ambience", "UI"]
 ## caption keyword -> sound (first match wins; order matters)
 const CUES := [
 	["BRAKE SHRIEKS", "shriek"], ["GROAN", "groan"], ["ELEVATOR DING", "ding"], ["CLUNK", "clunk"],
-	["KEYPAD CHIRPS", "key_ok"], ["KEYPAD BUZZ", "buzz_wrong"], ["PING", "ping"], ["SLAMS SHUT", "surge"],
+	["KEYPAD CHIRPS", "key_ok"], ["KEYPAD BUZZ", "buzz_wrong"], ["PING", "ping"], ["SLAMS SHUT", "surge"], ["BURSTS", "surge"],
 	["WATER RISING", "splash"], ["ROAR STOPS", "chime_ok"], ["PLATES BUZZ", "buzz_wrong"],
 	["SPITS BACK", "buzz_wrong"], ["DOOR GRINDS", "door_grind"], ["SIDE DOOR OPENS", "clunk"], ["BANGING", "banging"],
 	["CLIP THE PIPE", "clunk"], ["ALARM", "click"], ["LINK LOST", "radio_crackle"],

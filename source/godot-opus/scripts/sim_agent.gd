@@ -21,6 +21,9 @@ var placed := {}
 var last_lamps := ""
 var set_round := -1
 var set_dials := {}          # dials set from the van's calls this round
+var turning := -1            # the handle the van named, being turned (hold E)
+var gauges_said := ""
+var gauge_t := 0.0
 
 func _init(game: Node) -> void:
 	g = game
@@ -47,14 +50,18 @@ func tick(d: float) -> void:
 			_once("pipe", "…ugh. I'm pinned under a pipe and the water's rising. Lifting it — talk to me.")
 			g.in_e = true
 		S.VENTS:
-			var leak: int = av["vents"]["leak"]
-			_once("vents", "Pipe %d is pouring! Code on it: %s." % [leak + 1, av["vents"]["serials"][leak]])
-			# the van patched into a motor = "I'm on X, brace it" (solo VAN has no voice): hold E on that wheel
-			var bi: int = av["vents"]["serials"].find(g.patched)
-			g.in_e = bi >= 0
-			if bi >= 0:
-				var vp: Vector3 = g.world.vent_info[bi]["pos"]
-				g.player.position = Vector3(vp.x, 0, vp.z)
+			if g.drill != "":
+				_once("practice", "Practice line first: TEST. Trace it and tell me the handle.")
+			else:
+				_once("vents", "Vent %d is pouring! Which handle?" % (av["vents"]["leak"] + 1))
+			_answer("handle")
+			# hold E on the named handle until it turns (the host's hold-E rules; e_spent drops it after)
+			g.in_e = turning >= 0 and not g.e_spent
+			if turning >= 0 and (g.handle_ok or g.e_spent):
+				turning = -1
+				g.in_e = false
+			if g.handle_ok:
+				_gauges(d)
 		S.ELEVATOR:
 			g.in_e = false
 			if not g.code_ok:
@@ -85,7 +92,7 @@ func tick(d: float) -> void:
 						break
 				radio("Piece %s: %s. Where does it go?" % [DoorData.PIECE_NAMES[piece], DoorData.SYMBOLS[av["tray"][piece]]["name"]])
 			_answer("slot")
-	heard = heard.filter(func(a): return a.get("kind", "") in ["flip", "plate", "slot"])
+	heard = heard.filter(func(a): return a.get("kind", "") in ["flip", "plate", "slot", "handle"])
 
 ## Act on the van's calls for the current beat (one per reaction time).
 func _answer(kind: String) -> void:
@@ -97,6 +104,13 @@ func _answer(kind: String) -> void:
 		return
 	wait = REACT
 	match kind:
+		"handle":
+			if int(a["value"]) < 0 or int(a["value"]) >= World.HANDLE_XS.size():
+				return
+			turning = int(a["value"])
+			g.player.position = Vector3(World.HANDLE_XS[turning], 0, World.BANK_Z - 0.6)
+			g.e_spent = false
+			radio("On the %s handle — turning it." % DoorData.handle_name(turning))
 		"flip":
 			g.flip_breaker(int(a["value"]))
 		"plate":
@@ -120,6 +134,20 @@ func _answer(kind: String) -> void:
 				radio("It's in.")
 			else:
 				radio("Spat it back out! Wrong hole.")
+
+## Flow cut: call the needles out whenever the picture changes ("1 HIGH, 2 low, 3 green").
+func _gauges(d: float) -> void:
+	gauge_t += d
+	var a: Array = []
+	for i in DoorData.GAUGES:
+		if g.drill == "" or i == 0:
+			var w: String = g.gauge_word(i)
+			a.append("%d %s" % [i + 1, w.to_upper() if w != "green" else w])
+	var t := "Needles: " + ", ".join(a)
+	if t != gauges_said and gauge_t >= REACT:
+		gauges_said = t
+		gauge_t = 0.0
+		radio(t)
 
 ## Elevator: side door once LIFT power is on; crawl only while the van holds the lift; then jam.
 func _route(d: float) -> void:

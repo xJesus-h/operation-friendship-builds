@@ -2,11 +2,11 @@ extends RefCounted
 ## Mission 1 data for EVERY beat, kept SPLIT the way the two-player game needs it:
 ##   agent_view   = what the field agent can see inside (physical things)
 ##   partner_view = what the van operator sees (data: notes, CCTV)
-## Only the host compares the two (check_vent / valve / solved / tripped / check_sync / check_mosaic). Neither player's
-## word decides anything. The van client is only ever sent partner_view.
+## Only the host compares the two (right_handle / solved / tripped / check_sync / check_mosaic). Neither player's
+## word decides anything. The van client is only ever sent partner_view. `rig` (pump -> gauge wiring) is host only.
 ##
-##   WATER     agent: which of the 9 pipes is pouring + the serial stencilled on each
-##             van:   the 9 serials laid out like the room; picks the valve, traces into its motor, cranks
+##   WATER     agent: which of the 9 numbered vents pours, the 6 wall handles, 3 pressure gauges (needles)
+##             van:   the tangled pipe map vent -> handle, 3 pump sliders (no needles)
 ##   ELEVATOR  agent: 8 breaker lamps (ON/off) he flips; the floor sign is decoration
 ##             van:   bus per breaker (L/P/F) + 2 jumpers, sees only meters(); goal: LIFT all on, PUMP all off
 ##   DOOR      agent: the ring lock, 4 dials x 5 of the 20 dealt symbols (pool of 40, 5 families), turning
@@ -79,19 +79,21 @@ const PIECE_NAMES := ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
 const ROW_NAMES := ["top", "middle", "bottom"]
 const COL_NAMES := ["1st", "2nd", "3rd", "4th"]
 
-## Vent serials: built from lookalike characters so reading them out is easy to get wrong.
-const SER_A := ["O", "Q", "D", "C", "G"]
-const SER_B := ["3", "5", "6", "8"]
-const SER_C := ["K", "X", "R", "P"]
-const LOOK := {"O": "Q", "Q": "O", "D": "O", "C": "G", "G": "C", "3": "8", "8": "3", "5": "6", "6": "5",
-	"K": "X", "X": "K", "R": "P", "P": "R"}
 const VENT_COUNT := 9
+## The 6 valve handles on the wall, left to right: colour + shape (shape keeps it colour-blind safe).
+const HANDLES := [["red", "circle"], ["amber", "square"], ["green", "triangle"], ["blue", "circle"],
+	["purple", "square"], ["pink", "triangle"]]
+const GAUGES := 3
 ## Breaker panel (elevator code): 8 breakers, tags L(ift) / P(ump) / F(an).
 const BREAKERS := 8
 const BUS := {"L": "LIFT", "P": "PUMP", "F": "FAN"}
 
 var agent_view := {}
 var partner_view := {}
+var rig := {}          # host only: per gauge, pump -> needle scale (signed) + where the needle spikes to
+
+static func handle_name(h: int) -> String:
+	return "%s %s" % HANDLES[h]
 
 static func call_text(id: String) -> String:
 	var s: Dictionary = SYMBOLS[id]
@@ -163,32 +165,39 @@ func deal(rng: RandomNumberGenerator, burst := 0) -> void:
 	_deal_lift(rng)
 
 # ---------------------------------------------------------------- water
+## Every vent's pipe runs to one handle (each handle gets 1-2). mid/y1/y2 = the pipe's dealt route ranks
+## (which drop column, which upper / lower run) so the van's map is tangled differently every run.
+## Practice: one TEST pipe to one of two handles. Gauges: a signed scale and a spike side per gauge.
 func _deal_vents(rng: RandomNumberGenerator, burst: int) -> void:
-	var used := {}
-	var serials: Array = []
-	while serials.size() < VENT_COUNT:
-		var s := "%s%s-%s" % [SER_A[rng.randi() % SER_A.size()], SER_B[rng.randi() % SER_B.size()], SER_C[rng.randi() % SER_C.size()]]
-		if not used.has(s):
-			used[s] = true
-			serials.append(s)
+	var to: Array = range(HANDLES.size())
+	var extra: Array = range(HANDLES.size())
+	_shuffle(extra, rng)
+	to.append_array(extra.slice(0, VENT_COUNT - HANDLES.size()))
+	_shuffle(to, rng)
+	var route := {"to": to}
+	for k in ["mid", "y1", "y2"]:
+		var r: Array = range(VENT_COUNT)
+		_shuffle(r, rng)
+		route[k] = r
+	var pair: Array = range(HANDLES.size())
+	_shuffle(pair, rng)
+	route["practice"] = {"handles": pair.slice(0, 2), "to": pair[rng.randi() % 2]}
 	var b: int = (burst - 1) if burst > 0 else rng.randi() % VENT_COUNT
-	agent_view["vents"] = {"serials": serials, "leak": b}
-	partner_view["vents"] = {"pipes": serials.duplicate()}      # room order, no leak
+	agent_view["vents"] = {"leak": b}
+	partner_view["vents"] = route
+	rig = {"k": [], "start": []}
+	for i in GAUGES:
+		rig["k"].append(rng.randf_range(0.9, 1.6) * (1.0 if rng.randi() % 2 else -1.0))
+		rig["start"].append(rng.randf_range(0.15, 0.25) if rng.randi() % 2 else rng.randf_range(0.75, 0.85))
 
-## Host rule: is vent n (1-9, the agent's key) the leaking one?
-func check_vent(n: int) -> bool:
-	return n == burst_vent()
-
-## Host/test helper: the leak vent's number.
+## Host/test helper: the pouring vent's number (1-9).
 func burst_vent() -> int:
 	return agent_view["vents"]["leak"] + 1
 
-func leak_serial() -> String:
-	return serial_of(burst_vent())
-
-## Host rule: the van selected a serial. 1-9 = the vent in this room with that serial, 0 = no such valve.
-func valve(serial: String) -> int:
-	return agent_view["vents"]["serials"].find(serial) + 1
+## Host rule: the handle that shuts the pouring vent (practice: the TEST pipe's handle).
+func right_handle(practice := false) -> int:
+	var v: Dictionary = partner_view["vents"]
+	return v["practice"]["to"] if practice else v["to"][agent_view["vents"]["leak"]]
 
 # ---------------------------------------------------------------- elevator
 func _deal_lift(rng: RandomNumberGenerator) -> void:
@@ -283,11 +292,6 @@ static func lamps_text(av: Dictionary) -> String:
 	for i in BREAKERS:
 		a.append("%d %s" % [i + 1, "ON" if av["lift"]["lamps"][i] else "off"])
 	return "  ".join(a)
-
-# ---------------------------------------------------------------- vent serial by number (1-9)
-
-func serial_of(n: int) -> String:
-	return agent_view["vents"]["serials"][n - 1]
 
 func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
 	for i in range(a.size() - 1, 0, -1):
